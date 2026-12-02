@@ -37,6 +37,7 @@ import {
   Sparkles,
   Palette,
   LifeBuoy,
+  FilePlus,
   Award,
 } from "lucide-react";
 
@@ -66,6 +67,7 @@ export const ROUTE_MAP = {
   // Content Studio section (change these paths to match your router)
   Home: "/homestudio",
   "Courses": "/courses",
+  "Content Creation": "/courses",   // Content Studio > Content Creation opens the course.js page
   Templates: "/templatesstudio",
   "Question Bank": "/questions",
   
@@ -111,7 +113,7 @@ export const NAV_SECTIONS = [
     label: "Content Studio",
     items: [
       { icon: Home, label: "Home" },
-      { icon: BookOpen, label: "Courses" },
+      { icon: FilePlus, label: "Content Creation" },
       { icon: LayoutTemplate, label: "Templates" },
       { icon: ListChecks, label: "Question Bank" },
       
@@ -128,7 +130,7 @@ export const NAV_SECTIONS = [
     items: [
       // same page as Content Studio > Courses, but the ?from=learning makes the URL unique,
       // so the sidebar knows which "Courses" to highlight
-      { icon: BookOpen, label: "Courses", path: "/courses?from=learning" },
+      { icon: FilePlus, label: "Courses", path: "/courses?from=learning" },
       { icon: Library, label: "Library" },
       { icon: GraduationCap, label: "Curriculum" },
     ],

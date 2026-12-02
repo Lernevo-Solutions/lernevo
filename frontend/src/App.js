@@ -71,7 +71,6 @@ import Offboarding from "./components/Offboarding";
 import Onboarding from "./components/onboarding";
 import Hrreport from "./components/Hrreport";
 import Userscreation from "./components/Usercreation";
-import course from "./components/studio/course";
 import Course from "./components/studio/course";
 import HomePageStudio from "./components/studio/HomePageStudio";
 import TemplatesPage from "./components/studio/TemplatesPage";
