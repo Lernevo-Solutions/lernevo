@@ -70,7 +70,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, parseInt(v, 10) || 0));
 /* ---------- voice / narration ---------- */
 // mode: "none" | "tts" (browser reads the slide text) | "audio" (recorded or uploaded clip)
 const DEFAULT_VOICE = { mode: "none", lang: "en-IN", rate: 1, name: "", has: false };
-const VLANGS = [["en-IN", "English (India)"], ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["ta-IN", "Tamil (தமிழ்)"], ["hi-IN", "Hindi (हिन्दी)"]];
+const VLANGS = [["en-IN", "English (India)"], ["en-US", "English (US)"], ["en-GB", "English (UK)"]];
 
 // audio clips live in IndexedDB (key = slide id), because they are too big for localStorage
 const idb = () => new Promise((res, rej) => {
@@ -113,6 +113,7 @@ const SEC_TONE = {
   Result: ["#d97706", "#fff0d4"],
   Conclusion: ["#db2777", "#ffe3f0"],
 };
+const SEC_ICON = { Introduction: "spark", Content: "image", Questions: "help", Result: "award", Conclusion: "heart" };
 const tone = (sec) => ({ "--c": SEC_TONE[sec][0], "--cb": SEC_TONE[sec][1] });
 
 const LAYOUTS = [
@@ -138,6 +139,16 @@ const LAY = Object.fromEntries(LAYOUTS.map((l) => [l.k, l]));
 const SEC_OF = Object.fromEntries(LAYOUTS.map((l) => [l.k, l.sec]));
 const LEGACY = { title: "welcome", section: "text", quiz: "mcq" };   // slides saved by the older editor
 const QUIZ = ["mcq", "multi", "tf", "short"];
+// which slide types make sense in each section, so "Show all slide types" in Introduction never offers
+// a Thank you, Result or question slide (and the same for every other section)
+const SEC_ALLOWED = {
+  Introduction: ["welcome", "overview", "objectives", "content", "points", "text", "video", "vidtext", "twocol"],
+  Content: ["content", "points", "text", "video", "vidtext", "twocol", "takeaways"],
+  Questions: ["config", "mcq", "multi", "tf", "short"],
+  Result: ["result"],
+  Conclusion: ["thanks", "takeaways", "text", "points", "content"],
+};
+const okIn = (layoutKey, sec) => (SEC_ALLOWED[sec] || []).includes(layoutKey);
 const bySec = (a) => [...a].sort((x, y) => SECTIONS.indexOf(x.sec) - SECTIONS.indexOf(y.sec));   // stable: keeps order inside a section
 const rowName = (s) => (QUIZ.includes(s.layout) ? s.q : s.title) || "Untitled slide";
 
@@ -155,13 +166,78 @@ const THEMES = [
   { n: "Ocean", bg: "linear-gradient(135deg,#06b6d4,#2563eb)", fg: "#ffffff" },
   { n: "Violet", bg: "linear-gradient(135deg,#6d3df5,#c084fc)", fg: "#ffffff" },
   { n: "Midnight", bg: "radial-gradient(circle at 70% 30%,#3a3fc9,#17124d 70%)", fg: "#ffffff" },
+  { n: "Sunset", bg: "linear-gradient(135deg,#f97316,#ec4899)", fg: "#ffffff" },
+  { n: "Forest", bg: "linear-gradient(135deg,#059669,#065f46)", fg: "#ffffff" },
+  { n: "Charcoal", bg: "linear-gradient(135deg,#334155,#0f172a)", fg: "#f8fafc" },
+  { n: "Candy", bg: "linear-gradient(135deg,#fdf2f8,#ede9fe 50%,#e0f2fe)", fg: "#4c1d95" },
 ];
 
+// Google fonts are loaded once (Edit.js and Preview.js use the same <link id>), so every font below shows in the editor and in the preview
+const FONT_URL = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Poppins:wght@400;600;700;800&family=Montserrat:wght@400;600;700;800&family=Roboto:wght@400;500;700&family=Open+Sans:wght@400;600;700&family=Lato:wght@400;700;900&family=Nunito:wght@400;600;700;800&family=Raleway:wght@400;600;700;800&family=DM+Sans:wght@400;500;700&family=Work+Sans:wght@400;600;700&family=Outfit:wght@400;600;700&family=Manrope:wght@400;600;700;800&family=Sora:wght@400;600;700&family=Quicksand:wght@400;600;700&family=Rubik:wght@400;500;700&family=Playfair+Display:wght@400;600;700;800&family=Merriweather:wght@400;700;900&family=Lora:wght@400;600;700&family=Roboto+Slab:wght@400;600;700&family=Oswald:wght@400;500;700&family=Bebas+Neue&family=Pacifico&family=Caveat:wght@400;700&family=Baloo+2:wght@400;600;700;800&display=swap";
+if (typeof document !== "undefined" && !document.getElementById("lv-fonts")) {
+  const l = document.createElement("link"); l.id = "lv-fonts"; l.rel = "stylesheet"; l.href = FONT_URL; document.head.appendChild(l);
+}
+// [name, css font-family, group]. The first four stay first (the sample courses point at FONTS[0..3]).
 const FONTS = [
-  ["Inter", "Inter, system-ui, sans-serif"],
-  ["Plus Jakarta Sans", '"Plus Jakarta Sans", Inter, sans-serif'],
-  ["Georgia", "Georgia, serif"],
-  ["Mono", "ui-monospace, Menlo, monospace"],
+  ["Inter", "Inter, system-ui, sans-serif", "Sans"],
+  ["Plus Jakarta Sans", '"Plus Jakarta Sans", Inter, sans-serif', "Sans"],
+  ["Georgia", "Georgia, serif", "Word fonts"],
+  ["Mono", "ui-monospace, Menlo, monospace", "Mono"],
+  ["Poppins", '"Poppins", sans-serif', "Sans"],
+  ["Montserrat", '"Montserrat", sans-serif', "Sans"],
+  ["Roboto", '"Roboto", sans-serif', "Sans"],
+  ["Open Sans", '"Open Sans", sans-serif', "Sans"],
+  ["Lato", '"Lato", sans-serif', "Sans"],
+  ["Nunito", '"Nunito", sans-serif', "Sans"],
+  ["Raleway", '"Raleway", sans-serif', "Sans"],
+  ["DM Sans", '"DM Sans", sans-serif', "Sans"],
+  ["Work Sans", '"Work Sans", sans-serif', "Sans"],
+  ["Outfit", '"Outfit", sans-serif', "Sans"],
+  ["Manrope", '"Manrope", sans-serif', "Sans"],
+  ["Sora", '"Sora", sans-serif', "Sans"],
+  ["Quicksand", '"Quicksand", sans-serif', "Sans"],
+  ["Rubik", '"Rubik", sans-serif', "Sans"],
+  ["Playfair Display", '"Playfair Display", Georgia, serif', "Serif"],
+  ["Merriweather", '"Merriweather", Georgia, serif', "Serif"],
+  ["Lora", '"Lora", Georgia, serif', "Serif"],
+  ["Roboto Slab", '"Roboto Slab", Georgia, serif', "Serif"],
+  ["Oswald", '"Oswald", Impact, sans-serif', "Display & fun"],
+  ["Bebas Neue", '"Bebas Neue", Impact, sans-serif', "Display & fun"],
+  ["Pacifico", '"Pacifico", cursive', "Display & fun"],
+  ["Caveat", '"Caveat", cursive', "Display & fun"],
+  ["Baloo 2", '"Baloo 2", sans-serif', "Display & fun"],
+  ["Arial", "Arial, Helvetica, sans-serif", "Word fonts"],
+  ["Arial Black", '"Arial Black", Arial, sans-serif', "Word fonts"],
+  ["Calibri", 'Calibri, Carlito, "Segoe UI", sans-serif', "Word fonts"],
+  ["Cambria", "Cambria, Caladea, Georgia, serif", "Word fonts"],
+  ["Candara", 'Candara, "Segoe UI", sans-serif', "Word fonts"],
+  ["Century Gothic", '"Century Gothic", "Apple Gothic", sans-serif', "Word fonts"],
+  ["Comic Sans MS", '"Comic Sans MS", "Comic Sans", cursive', "Word fonts"],
+  ["Consolas", 'Consolas, "Courier New", monospace', "Word fonts"],
+  ["Courier New", '"Courier New", Courier, monospace', "Word fonts"],
+  ["Garamond", 'Garamond, "EB Garamond", Georgia, serif', "Word fonts"],
+  ["Impact", 'Impact, "Arial Narrow Bold", sans-serif', "Word fonts"],
+  ["Lucida Sans", '"Lucida Sans", "Lucida Grande", sans-serif', "Word fonts"],
+  ["Palatino Linotype", '"Palatino Linotype", Palatino, "Book Antiqua", serif', "Word fonts"],
+  ["Book Antiqua", '"Book Antiqua", Palatino, serif', "Word fonts"],
+  ["Rockwell", 'Rockwell, "Rockwell Nova", serif', "Word fonts"],
+  ["Segoe UI", '"Segoe UI", Tahoma, sans-serif', "Word fonts"],
+  ["Tahoma", "Tahoma, Geneva, sans-serif", "Word fonts"],
+  ["Times New Roman", '"Times New Roman", Times, serif', "Word fonts"],
+  ["Trebuchet MS", '"Trebuchet MS", Helvetica, sans-serif', "Word fonts"],
+  ["Verdana", "Verdana, Geneva, sans-serif", "Word fonts"],
+];
+const FONT_GROUPS = ["Word fonts", "Sans", "Serif", "Mono", "Display & fun"];   // "Word fonts" = the ones people know from Microsoft Word
+// every option is drawn in its own font; the toolbar dropdown groups them
+const fontOpts = FONT_GROUPS.map((g) => (
+  <optgroup key={g} label={g}>{FONTS.filter((f) => f[2] === g).map(([n, v]) => <option key={n} value={v} style={{ fontFamily: v }}>{n}</option>)}</optgroup>
+));
+// text colours offered in the Design tab: [colour, name, tick colour]
+const TEXT_COLOURS = [
+  ["#0f172a", "Ink", "#fff"], ["#334155", "Slate", "#fff"], ["#64748b", "Grey", "#fff"], ["#ffffff", "White", "#0f172a"],
+  ["#1d4ed8", "Blue", "#fff"], ["#4f46e5", "Indigo", "#fff"], ["#7c3aed", "Purple", "#fff"], ["#db2777", "Pink", "#fff"],
+  ["#dc2626", "Red", "#fff"], ["#ea580c", "Orange", "#fff"], ["#f59e0b", "Amber", "#0f172a"], ["#facc15", "Yellow", "#0f172a"],
+  ["#16a34a", "Green", "#fff"], ["#0d9488", "Teal", "#fff"], ["#0891b2", "Cyan", "#fff"], ["#78350f", "Brown", "#fff"],
 ];
 
 // the course branding every slide follows unless it turns on "Override branding"
@@ -250,6 +326,16 @@ const starterBrand = (course) => TPL_BRANDS[tplIndex(course)];
 const starterSlides = (course) => {
   const min = course.min || 20;
   const intro = course.desc || course.title;
+  // pass mark and attempts typed in the Create content wizard go straight into the quiz settings
+  const CFGX = { pass: Math.max(0, Math.min(100, course.pass ?? 80)), tries: Math.max(0, Math.min(20, course.tries ?? 3)), shuffle: true, review: true, qtime: 0, showTimer: true, autoNext: true };
+  if (course.fresh) {
+    // new content opens with ONLY what the author typed as slide content in Create content: title + description (slide 1).
+    // Duration, category, audience, pass mark and certificate are course SETTINGS, so they never become slides.
+    const hasDesc = course.desc && course.desc !== "No description yet.";
+    return [
+      S("welcome", { title: course.title || "Welcome", body: hasDesc ? course.desc : "What this course is about and who it is for", ...ACC(11) }),
+    ];
+  }
   const T = [
     /* 1 · Compliance */ [
       S("welcome", { title: course.title || "Welcome", body: intro, ...ACC(11) }),
@@ -260,7 +346,7 @@ const starterSlides = (course) => {
       S("text", { title: "Lawful basis", body: "Before you use personal data you need a lawful basis, such as consent, a contract, or a legal duty." }),
       S("video", { title: "Breach response", body: "Watch what to do the moment you spot a breach." }),
       S("twocol", { title: "Safe sharing", body: "Share only what is needed, only with who needs it.", cols: [["Do", "Use approved tools and share the minimum."], ["Don't", "Send personal data to private email or chat apps."]] }),
-      S("config", { title: "Quiz instructions", body: "Answer every question. You need the pass mark below to complete the course." }),
+      S("config", { cfg: CFGX, title: "Quiz instructions", body: "Answer every question. You need the pass mark below to complete the course." }),
       S("mcq", { title: "Question 1", q: "Which of these is personal data?", options: ["A staff email address", "A company logo", "A public holiday date"], answer: 0, explain: "An email address can identify a person." }),
       S("multi", { title: "Question 2", q: "Which of these are valid lawful bases? Select all that apply.", options: ["Consent", "Legal obligation", "Curiosity", "Contract"], answers: [0, 1, 3], explain: "Curiosity is never a lawful basis." }),
       S("tf", { title: "Question 3", q: "You can share a colleague's personal data with anyone who asks.", answer: 1, explain: "Share only with people who have a reason to see it." }),
@@ -279,7 +365,7 @@ const starterSlides = (course) => {
       S("text", { title: "Who it is for", body: "Pulse suits HR, compliance and sales teams that need quick, trackable training." }),
       S("video", { title: "Pulse in 90 seconds", body: "A short demo you can reuse with customers." }),
       S("twocol", { title: "Talking to customers", body: "Keep the conversation about their problem.", cols: [["Say", "Lead with the customer's training problem."], ["Avoid", "Reading out a long list of features."]] }),
-      S("config", { title: "Knowledge check", body: "Answer every question. You need the pass mark below to finish." }),
+      S("config", { cfg: CFGX, title: "Knowledge check", body: "Answer every question. You need the pass mark below to finish." }),
       S("mcq", { title: "Question 1", q: "Which module is used to build slides and quizzes?", options: ["Author", "Deliver", "Track"], answer: 0, explain: "Author is where courses are built." }),
       S("multi", { title: "Question 2", q: "What does Pulse help with? Select all that apply.", options: ["Building courses", "Assigning to teams", "Tracking scores", "Payroll processing"], answers: [0, 1, 2], explain: "Pulse is about training, not payroll." }),
       S("tf", { title: "Question 3", q: "Pulse can show learner progress and quiz scores.", answer: 0, explain: "The Track module shows both." }),
@@ -298,7 +384,7 @@ const starterSlides = (course) => {
       S("text", { title: "How we work", body: "We work in short cycles, share progress openly and ask for help early." }),
       S("video", { title: "A tour of the office", body: "Take a quick walk around before you arrive." }),
       S("twocol", { title: "First-week etiquette", body: "Small habits that help you settle in.", cols: [["Do", "Introduce yourself and ask plenty of questions."], ["Don't", "Wait to be asked before you reach out."]] }),
-      S("config", { title: "Quick check", body: "Five short questions. You need the pass mark below to finish." }),
+      S("config", { cfg: CFGX, title: "Quick check", body: "Five short questions. You need the pass mark below to finish." }),
       S("mcq", { title: "Question 1", q: "Who do you contact for a laptop problem?", options: ["The IT desk", "The finance team", "A client"], answer: 0, explain: "The IT desk looks after laptops and accounts." }),
       S("multi", { title: "Question 2", q: "What should you do in week one? Select all that apply.", options: ["Meet your team", "Set up your accounts", "Skip the policies", "Agree goals with your manager"], answers: [0, 1, 3], explain: "Read the policies too, they matter." }),
       S("tf", { title: "Question 3", q: "You should wait until someone asks before you ask for help.", answer: 1, explain: "Ask early, everyone expects it." }),
@@ -317,7 +403,7 @@ const starterSlides = (course) => {
       S("text", { title: "Check before you click", body: "Hover over a link to see where it really goes. If anything feels off, stop and ask." }),
       S("video", { title: "How a phishing attack works", body: "Follow one attack from the first email to the damage." }),
       S("twocol", { title: "Safe habits", body: "Two habits that stop most attacks.", cols: [["Do", "Report suspicious email with the report button."], ["Don't", "Click links or open files from unknown senders."]] }),
-      S("config", { title: "Quiz instructions", body: "Answer every question. You need the pass mark below to complete the course." }),
+      S("config", { cfg: CFGX, title: "Quiz instructions", body: "Answer every question. You need the pass mark below to complete the course." }),
       S("mcq", { title: "Question 1", q: "Which is a common sign of phishing?", options: ["An urgent request for your password", "A newsletter you subscribed to", "A calendar invite from your team"], answer: 0, explain: "Urgency and password requests are classic signs." }),
       S("multi", { title: "Question 2", q: "Which of these are red flags? Select all that apply.", options: ["Misspelled sender address", "Unexpected attachment", "Message from a known colleague", "Threat to close your account"], answers: [0, 1, 3], explain: "A normal message from a colleague is not a red flag." }),
       S("tf", { title: "Question 3", q: "It is safe to click a link if the email looks professional.", answer: 1, explain: "Attackers copy professional designs." }),
@@ -360,6 +446,39 @@ function Ed({ v, on, cls = "", ph = "Click to edit", tag: T = "div", edit, onKey
 }
 
 /* ---------- pill chooser (time, points, difficulty) ---------- */
+/* ---------- Word-style text size box: type any number (1-200) or open the dropdown and pick one ---------- */
+const SIZE_LIST = [1, 5, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 60, 64, 72, 80, 90, 100, 120, 150, 200];
+const SizeBox = ({ value, onChange }) => {
+  const [txt, setTxt] = useState(String(value));
+  useEffect(() => { setTxt(String(value)); }, [value]);
+  const commit = (v) => {
+    const n = Math.round(Number(v));
+    if (v === "" || !Number.isFinite(n)) { setTxt(String(value)); return; }
+    const c = Math.min(200, Math.max(1, n));          // 0 would hide the text completely, so the smallest is 1
+    setTxt(String(c));
+    if (c !== value) onChange(c);
+  };
+  const opts = SIZE_LIST.includes(value) ? SIZE_LIST : [...SIZE_LIST, value].sort((x, y) => x - y);
+  return (
+    <div className="pe-size" onClick={(e) => e.stopPropagation()}>
+      <input inputMode="numeric" aria-label="Text size" title="Type a size from 1 to 200, or pick one from the list" value={txt}
+        onChange={(e) => setTxt(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
+        onBlur={() => commit(txt)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") { commit(txt); e.currentTarget.blur(); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); commit(Number(txt || value) + 1); }
+          else if (e.key === "ArrowDown") { e.preventDefault(); commit(Number(txt || value) - 1); }
+        }} />
+      <span className="pe-size-arrow">
+        <Ic n="down" size={12} />
+        <select aria-label="Choose a text size" value={value} onChange={(e) => commit(e.target.value)}>
+          {opts.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </span>
+    </div>
+  );
+};
+
 const Chips = ({ opts, val, on }) => (
   <div className="pe-chips" role="group">
     {opts.map(([v, n]) => <button key={String(v)} type="button" className={`${val === v ? "on " : ""}${typeof v === "string" ? v : ""}`} aria-pressed={val === v} onClick={() => on(v)}>{n}</button>)}
@@ -367,6 +486,90 @@ const Chips = ({ opts, val, on }) => (
 );
 
 /* ---------- on/off switch row ---------- */
+const DELAY_PRESETS = [[0, "Immediate"], [5, "5 sec"], [10, "10 sec"], [30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"]];
+const fmtDelay = (s) => (s <= 0 ? "Immediate" : s >= 60 ? (s % 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s / 60} min`) : `${s} sec`);
+
+// Free time picker: any value in seconds or minutes, plus quick chips (used for Next delay and quiz timers)
+function TimePicker({ value, onChange, presets, zeroLabel, onText, offText, id, max = 10800, duration }) {
+  const [unit, setUnit] = useState(value >= 60 && value % 60 === 0 ? "min" : "sec");
+  useEffect(() => { if (value > 0 && value % 60 !== 0 && unit === "min") setUnit("sec"); }, [value, unit]);
+  const shown = value === 0 ? "" : unit === "min" ? value / 60 : value;
+  const set = (raw) => {
+    const n = Math.max(0, parseFloat(raw) || 0);
+    onChange(Math.min(max, Math.round(unit === "min" ? n * 60 : n)));
+  };
+  const pct = duration > 0 ? Math.min(100, (value / duration) * 100) : null;
+  // "Try it": plays the countdown so the admin can feel the wait
+  const [left, setLeft] = useState(null);
+  useEffect(() => { setLeft(null); }, [value]);
+  useEffect(() => {
+    if (left === null || left <= 0) return undefined;
+    const t = setTimeout(() => setLeft((n) => (n === null ? n : n - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [left]);
+  useEffect(() => {
+    if (left !== 0) return undefined;
+    const t = setTimeout(() => setLeft(null), 2200);
+    return () => clearTimeout(t);
+  }, [left]);
+  const R = 22, C = 2 * Math.PI * R;
+  return (
+    <div className="pe-delay">
+      <div className="pe-delay-head">
+        <span className="pe-delay-ic"><Ic n="clock" size={18} /></span>
+        <span><b>{value ? fmtDelay(value) : zeroLabel}</b><small>{value ? onText : offText}</small></span>
+      </div>
+      <div className="pe-delay-chips">
+        {presets.map(([v, n]) => (
+          <button key={v} type="button" className={value === v ? "on" : ""} onClick={() => onChange(v)}>{n}</button>
+        ))}
+      </div>
+      <div className="pe-delay-custom">
+        <label htmlFor={id}>Custom time</label>
+        <div>
+          <input id={id} type="number" min="0" step="1" placeholder="0" value={shown} onChange={(e) => set(e.target.value)} />
+          <div className="pe-delay-unit" role="group" aria-label="Unit">
+            {["sec", "min"].map((u) => (
+              <button key={u} type="button" className={unit === u ? "on" : ""} onClick={() => setUnit(u)}>{u === "sec" ? "Seconds" : "Minutes"}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {value > 0 && (
+        <div className={`pe-try${left === 0 ? " done" : ""}`}>
+          {left === null ? (
+            <button type="button" onClick={() => setLeft(value)}><Ic n="clock" size={13} /> Try the countdown</button>
+          ) : (
+            <>
+              <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true">
+                <circle cx="26" cy="26" r={R} className="tb" />
+                <circle cx="26" cy="26" r={R} className="tf" strokeDasharray={C} strokeDashoffset={C * (1 - (left > 0 ? left / value : 0))} transform="rotate(-90 26 26)" />
+                <text x="26" y="30" textAnchor="middle">{left > 0 ? left : "✓"}</text>
+              </svg>
+              <span><b>{left > 0 ? "Learner is waiting…" : "Unlocked!"}</b><small>{left > 0 ? "Next button is locked" : "Learner can continue now"}</small></span>
+              {left > 0 && <button type="button" className="x" onClick={() => setLeft(null)} aria-label="Stop">Stop</button>}
+            </>
+          )}
+        </div>
+      )}
+      {pct !== null && value > 0 && (
+        <div className="pe-delay-bar" title="Position within the slide duration">
+          <i style={{ width: `${pct}%` }} /><span style={{ left: `${pct}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+const DelayPicker = ({ value, onChange, duration }) => (
+  <TimePicker id="pe-delay" value={value} onChange={onChange} duration={duration} presets={DELAY_PRESETS} zeroLabel="Immediate"
+    onText="Next unlocks after this wait" offText="Next is available right away" />
+);
+const QUIZ_PRESETS = [[0, "No limit"], [15, "15 sec"], [30, "30 sec"], [45, "45 sec"], [60, "1 min"], [90, "90 sec"], [120, "2 min"], [300, "5 min"]];
+const QuizTimer = ({ value, onChange, id }) => (
+  <TimePicker id={id} value={value} onChange={onChange} presets={QUIZ_PRESETS} max={3600} zeroLabel="No limit"
+    onText="Countdown starts when the question opens" offText="Learners can take as long as they need" />
+);
+
 const Switch = ({ on, set, t, d }) => (
   <button type="button" role="switch" aria-checked={on} className={`pe-sw${on ? " on" : ""}`} onClick={() => set(!on)}>
     <span><b>{t}</b><small>{d}</small></span><i />
@@ -659,8 +862,8 @@ function SlideView({ s, n, title, edit, upd, scale, go, hasPrev, hasNext }) {
         <div className="ps-foot">
           <small>Lernevo Academy · Internal training</small>
           <div className="ps-ctl">
-            {s.delay > 0 && <span className="ps-chip"><Ic n="clock" size={12} /> Next after {s.delay}s</span>}
-            {s.duration > 0 && <span className="ps-chip"><Ic n="clock" size={12} /> {s.duration}s limit</span>}
+            {s.delay > 0 && <span className="ps-chip"><Ic n="clock" size={12} /> Next after {fmtDelay(s.delay)}</span>}
+            {s.duration > 0 && <span className="ps-chip"><Ic n="clock" size={12} /> {fmtDelay(s.duration)} limit</span>}
             {s.mandatory && <span className="ps-chip"><Ic n="lock" size={12} /> Mandatory</span>}
             {s.nav && <>
               <button type="button" className="ps-nb" disabled={!go || !hasPrev} onClick={() => go && go(-1)} title="Go to the previous slide"><Ic n="back" size={12} /> Back</button>
@@ -676,8 +879,22 @@ function SlideView({ s, n, title, edit, upd, scale, go, hasPrev, hasNext }) {
 
 
 /* ---------- side-panel form pieces ---------- */
+// small icon chosen from the label, so every field card has its own look
+const labIcon = (label) => {
+  const l = String(label).toLowerCase();
+  if (/hint/.test(l)) return "bulb";
+  if (/feedback|note/.test(l)) return "note";
+  if (/video/.test(l)) return "pplay";
+  if (/image|poster|picture/.test(l)) return "image";
+  if (/bullet|cards|columns|options/.test(l)) return "list";
+  if (/time|second/.test(l)) return "clock";
+  if (/head|title/.test(l)) return "text";
+  if (/descr|body/.test(l)) return "aL";
+  if (/pass|point|difficult|attempt|answer/.test(l)) return "target";
+  return "spark";
+};
 const Field = ({ label, hint, children }) => (
-  <div className="pe-f"><span className="pe-lab">{label}</span>{children}{hint && <small className="pe-hint">{hint}</small>}</div>
+  <div className="pe-f"><span className="pe-lab"><i className="pe-lab-i"><Ic n={labIcon(label)} size={13} /></i>{label}</span>{children}{hint && <small className="pe-hint">{hint}</small>}</div>
 );
 
 function StrList({ label, items, onChange, onRemove, min = 1, max = 12, addLabel = "Add bullet", newText = "New point", marks, onMark, square }) {
@@ -776,7 +993,7 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   const [hist, setHist] = useState({ past: [], present: init.slides, future: [] });
   const [brand, setBrand] = useState(init.brand);
   const slides = hist.present;
-  const [selId, setSelId] = useState(() => (slides.some((x) => x.id === startSlideId) ? startSlideId : slides[0].id));   // startSlideId: open on this slide (used by the Templates page)
+  const [selId, setSelId] = useState(() => (slides.some((x) => x.id === startSlideId) ? startSlideId : (slides[0] ? slides[0].id : null)));   // startSlideId: open on this slide (used by the Templates page)
   const [title, setTitle] = useState(course.title);
   const [tab, setTab] = useState("design");
   const [menu, setMenu] = useState(false);
@@ -799,8 +1016,10 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   const recRef = useRef(null);
 
   const idx = Math.max(0, slides.findIndex((x) => x.id === selId));
-  const cur = { qtime: 0, pts: 1, level: "", hint: "", must: false, shufOpt: false, accent: "", deco: true, ...slides[idx],
-    cfg: { qtime: 0, showTimer: true, autoNext: true, ...(slides[idx].cfg || {}) } };
+  const empty = slides.length === 0;
+  const base = slides[idx] || mk("welcome", { id: "__none" });   // stand-in so the panels never crash while there are no slides
+  const cur = { qtime: 0, pts: 1, level: "", hint: "", must: false, shufOpt: false, accent: "", deco: true, ...base,
+    cfg: { qtime: 0, showTimer: true, autoNext: true, ...(base.cfg || {}) } };
 
   /* slides without "Override branding" follow the course branding */
   const eff = (s) => (s.ownBrand ? s : { ...s, bg: brand.bg, fg: brand.fg, font: brand.font, accent: brand.accent || "" });
@@ -816,7 +1035,8 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   const quiet = (patch) => setHist((h) => ({ ...h, present: h.present.map((x) => (x.id === selId ? { ...x, ...patch } : x)) }));
 
   /* ---- narration ---- */
-  const vc = { ...DEFAULT_VOICE, ...(cur.voice || {}) };
+  const vc0 = { ...DEFAULT_VOICE, ...(cur.voice || {}) };
+  const vc = VLANGS.some(([v]) => v === vc0.lang) ? vc0 : { ...vc0, lang: DEFAULT_VOICE.lang };
   const setVoice = (p) => upd({ voice: { ...vc, ...p } });
   const hasVoice = voices.length === 0 || voices.some((v) => v.lang.toLowerCase().startsWith(vc.lang.slice(0, 2)));
 
@@ -848,7 +1068,7 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
     } else if (vc.mode === "audio") {
       const b = await aGet(cur.id).catch(() => null);
       if (!b) return flash("No audio on this slide yet");
-      const a = new Audio(URL.createObjectURL(b)); audioRef.current = a;
+      const a = new Audio(URL.createObjectURL(b)); a.playbackRate = vc.rate; audioRef.current = a;
       a.onended = () => setPlaying(false);
       a.play().then(() => setPlaying(true)).catch(() => flash("Couldn't play the audio"));
     } else flash("Turn on a voice in the Voice tab first");
@@ -884,7 +1104,7 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   const removeAudio = async () => { stopVoice(); await aDel(cur.id).catch(() => {}); setVoice({ has: false, name: "", mode: "none" }); };
 
   /* keep selection valid after undo/redo */
-  useEffect(() => { if (!slides.some((x) => x.id === selId)) setSelId(slides[0].id); }, [slides, selId]);
+  useEffect(() => { if (slides.length && !slides.some((x) => x.id === selId)) setSelId(slides[0].id); }, [slides, selId]);
 
   /* autosave */
   useEffect(() => {
@@ -921,6 +1141,8 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   /* slide actions */
   const addSlide = (layout, sec = SEC_OF[layout], atEnd = false) => {
     const s = mk(layout, NEW_DEFAULTS[layout]); s.sec = sec;
+    // a Quiz instructions slide starts with the pass mark and attempts chosen in Create content
+    if (layout === "config" && course.pass != null) s.cfg = { ...s.cfg, pass: Math.max(0, Math.min(100, course.pass)), tries: Math.max(0, Math.min(20, course.tries ?? s.cfg.tries)) };
     commit((sl) => {
       const a = [...sl];
       let at;
@@ -931,7 +1153,14 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
     setSelId(s.id); setMenu(false); setPicker(null);
     setClosed((o) => ({ ...o, [sec]: false }));
   };
+  useEffect(() => {
+    if (!picker) return undefined;
+    const esc = (e) => { if (e.key === "Escape") setPicker(null); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [picker]);
   const dupSlide = () => {
+    if (empty) return;
     const c = { ...cur, id: uid(), items: [...cur.items], points: cur.points.map((p) => [...p]), cols: cur.cols.map((p) => [...p]), options: [...cur.options], answers: [...cur.answers], cfg: { ...cur.cfg }, voice: { ...DEFAULT_VOICE, ...(cur.voice || {}) } };
     if (cur.voice?.has) aGet(cur.id).then((b) => b && aPut(c.id, b)).catch(() => {});
     if (cur.vfile) aGet(`v:${cur.id}`).then((b) => b && aPut(`v:${c.id}`, b)).catch(() => {});
@@ -939,14 +1168,16 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
     setSelId(c.id);
   };
   const delSlide = () => {
-    if (slides.length < 2) return flash("A course needs at least one slide");
-    const next = slides[idx + 1] || slides[idx - 1];
+    if (empty) return;
+    const next = slides[idx + 1] || slides[idx - 1] || null;
     commit((sl) => sl.filter((x) => x.id !== cur.id));
-    setSelId(next.id);
+    setSelId(next ? next.id : null);
+    flash("Slide deleted. Press Ctrl+Z to undo");
   };
   const move = (d) => {
     const j = idx + d; if (j < 0 || j >= slides.length) return;
     const o = slides[j];
+    if (o.sec !== cur.sec && !okIn(cur.layout, o.sec)) return flash(`${LAY[cur.layout].n} slides cannot go in ${o.sec}`);
     commit((sl) => {
       const a = [...sl];
       if (o.sec === cur.sec) [a[idx], a[j]] = [a[j], a[idx]];
@@ -956,6 +1187,8 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   };
   const drop = (toId) => {
     if (!dragId || dragId === toId) return;
+    const m0 = slides.find((x) => x.id === dragId), t0 = slides.find((x) => x.id === toId);
+    if (m0 && t0 && !okIn(m0.layout, t0.sec)) { flash(`${LAY[m0.layout].n} slides cannot go in ${t0.sec}`); setDragId(null); return; }
     commit((sl) => {
       const from = sl.findIndex((x) => x.id === dragId);
       const to = sl.findIndex((x) => x.id === toId);
@@ -968,6 +1201,8 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   };
   const dropSec = (sec) => {
     if (!dragId) return;
+    const m0 = slides.find((x) => x.id === dragId);
+    if (m0 && !okIn(m0.layout, sec)) { flash(`${LAY[m0.layout].n} slides cannot go in ${sec}`); setDragId(null); return; }
     commit((sl) => { const m = sl.find((x) => x.id === dragId); return m ? [...sl.filter((x) => x.id !== dragId), { ...m, sec }] : sl; });
     setDragId(null);
   };
@@ -996,8 +1231,8 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
       else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); dupSlide(); }
-      else if (e.key === "ArrowDown" || e.key === "PageDown") { e.preventDefault(); setSelId(slides[Math.min(idx + 1, slides.length - 1)].id); }
-      else if (e.key === "ArrowUp" || e.key === "PageUp") { e.preventDefault(); setSelId(slides[Math.max(idx - 1, 0)].id); }
+      else if (e.key === "ArrowDown" || e.key === "PageDown") { e.preventDefault(); if (slides.length) setSelId(slides[Math.min(idx + 1, slides.length - 1)].id); }
+      else if (e.key === "ArrowUp" || e.key === "PageUp") { e.preventDefault(); if (slides.length) setSelId(slides[Math.max(idx - 1, 0)].id); }
       else if (e.key === "Delete") delSlide();
     };
     window.addEventListener("keydown", h);
@@ -1008,8 +1243,11 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   /* ---- Content tab: fields depend on the slide type ---- */
   const area = (label, key, rows, ph, hint) => (
     <Field label={label} hint={hint}>
-      <textarea className="pe-ta" rows={rows} aria-label={label} value={cur[key]} placeholder={ph}
-        onChange={(e) => quiet({ [key]: key === "title" ? e.target.value.replace(/\n/g, " ") : e.target.value })} />
+      <div className="pe-tawrap">
+        <textarea className="pe-ta" rows={rows} aria-label={label} value={cur[key]} placeholder={ph}
+          onChange={(e) => quiet({ [key]: key === "title" ? e.target.value.replace(/\n/g, " ") : e.target.value })} />
+        <span className="pe-count" aria-hidden="true">{String(cur[key] || "").length}</span>
+      </div>
     </Field>
   );
   const rmOptEd = (i) => upd({
@@ -1126,7 +1364,7 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
   const lay = LAY[cur.layout];
 
   return (
-    <div className="pe" onClick={() => { if (menu) setMenu(false); if (tmenu) setTmenu(false); if (rowMenu) setRowMenu(null); }}>
+    <div className="pe" onClick={() => { if (menu) setMenu(false); if (tmenu) setTmenu(false); if (rowMenu) setRowMenu(null); if (picker) setPicker(null); }}>
       {/* ---- top bar ---- */}
       <header className="pe-top">
         <div className="pe-left">
@@ -1146,7 +1384,7 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
         </div>
         <div className="pe-right">
           <button className="pe-btn" onClick={() => saveNow(true)} title="Save (Ctrl+S)"><Ic n="check" size={15} /> Save</button>
-          <button className="pe-btn" onClick={() => { saveNow(); onPreview(slides.findIndex((x) => x.id === selId)); }}><Ic n="eye" size={15} /> Preview</button>
+          <button className="pe-btn" onClick={() => { if (empty) return flash("Add a slide first to preview"); saveNow(); onPreview(slides.findIndex((x) => x.id === selId)); }}><Ic n="eye" size={15} /> Preview</button>
           <button className="pe-btn" onClick={exportJson}><Ic n="dl" size={15} /> Export</button>
           <button className="pe-btn pe-primary" onClick={() => flash("Published to learners (demo)")}><Ic n="send" size={15} /> Publish</button>
         </div>
@@ -1182,11 +1420,11 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
         <i className="pe-sep" />
         <div className="pe-grp">
           <select className="pe-sel" value={look.font} onChange={(e) => setLook({ font: e.target.value })} aria-label="Font">
-            {FONTS.map(([n, v]) => <option key={n} value={v}>{n}</option>)}
+            {fontOpts}
           </select>
-          <button className="pe-tool sm" onClick={() => upd({ k: Math.max(0.7, +(cur.k - 0.1).toFixed(1)) })} title="Smaller text">A−</button>
-          <span className="pe-num">{Math.round(cur.k * 100)}%</span>
-          <button className="pe-tool sm" onClick={() => upd({ k: Math.min(1.5, +(cur.k + 0.1).toFixed(1)) })} title="Bigger text">A+</button>
+          <button className="pe-tool sm" onClick={() => upd({ k: Math.max(0.01, +(cur.k - 0.1).toFixed(2)) })} title="Smaller text">A−</button>
+          <SizeBox value={Math.round(cur.k * 100)} onChange={(n) => upd({ k: n / 100 })} />
+          <button className="pe-tool sm" onClick={() => upd({ k: Math.min(2, +(cur.k + 0.1).toFixed(2)) })} title="Bigger text">A+</button>
           <button className={`pe-tool sm${cur.bold ? " on" : ""}`} onClick={() => upd({ bold: !cur.bold })} title="Bold"><Ic n="bold" /></button>
           <button className={`pe-tool sm${cur.ital ? " on" : ""}`} onClick={() => upd({ ital: !cur.ital })} title="Italic"><Ic n="ital" /></button>
           <label className="pe-color" title="Text colour"><Ic n="text" size={15} /><i style={{ background: look.fg }} /><input type="color" value={/^#[0-9a-f]{6}$/i.test(look.fg) ? look.fg : "#0f172a"} onChange={(e) => setLook({ fg: e.target.value })} /></label>
@@ -1225,30 +1463,33 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
       <div className="pe-body">
         {/* course structure */}
         <aside className="pe-struct" aria-label="Course structure">
-          <div className="pe-st-head"><b>Course structure</b><small>{slides.length} items</small></div>
+          <div className="pe-st-head"><b>Course structure</b><small>{slides.length} items</small>
+            <div className="pe-st-bar" aria-hidden="true">{SECTIONS.map((sc) => { const n = slides.filter((x) => x.sec === sc).length; return n ? <i key={sc} style={{ flex: n, ...tone(sc) }} title={`${sc}: ${n}`} /> : null; })}</div>
+          </div>
           <div className="pe-st-scroll">
             {SECTIONS.map((sec) => {
               const list = slides.filter((x) => x.sec === sec);
               const shut = closed[sec];
               const native = LAYOUTS.filter((l) => l.sec === sec);
-              const choices = picker && picker.sec === sec && picker.all ? [...native, ...LAYOUTS.filter((l) => l.sec !== sec)] : native;
+              const extras = LAYOUTS.filter((l) => l.sec !== sec && okIn(l.k, sec));
+              const choices = picker && picker.sec === sec && picker.all ? [...native, ...extras] : native;
               return (
                 <section key={sec} className="pe-sec" style={tone(sec)}>
                   <div className="pe-sec-h" onDragOver={(e) => e.preventDefault()} onDrop={() => dropSec(sec)}>
-                    <button type="button" className="pe-sec-t" aria-expanded={!shut} onClick={() => setClosed((o) => ({ ...o, [sec]: !o[sec] }))}>
-                      <Ic n={shut ? "next" : "down"} size={13} /><b>{sec}</b><em>{list.length}</em>
+                    <button type="button" className="pe-sec-t" aria-expanded={!shut} onClick={() => { setClosed((o) => ({ ...o, [sec]: !o[sec] })); setPicker((p) => (p && p.sec === sec ? null : p)); }}>
+                      <Ic n="down" size={13} /><span className="pe-sec-ic"><Ic n={SEC_ICON[sec]} size={15} /></span><b>{sec}</b><em>{list.length}</em>
                     </button>
-                    <button type="button" className="pe-sec-add" aria-label={`Add a slide to ${sec}`} title={`Add a slide to ${sec}`} onClick={() => setPicker((p) => (p && p.sec === sec ? null : { sec, all: false }))}><Ic n="plus" size={15} /></button>
+                    <button type="button" className="pe-sec-add" aria-label={`Add a slide to ${sec}`} title={`Add a slide to ${sec}`} aria-expanded={!!(picker && picker.sec === sec)} onClick={(e) => { e.stopPropagation(); setPicker((p) => (p && p.sec === sec ? null : { sec, all: false })); }}><Ic n="plus" size={15} /></button>
                   </div>
 
                   {picker && picker.sec === sec && (
-                    <div className="pe-pick">
+                    <div className="pe-pick" onClick={(e) => e.stopPropagation()}>
                       {choices.map((l) => (
                         <button key={l.k} type="button" onClick={() => addSlide(l.k, sec, true)}>
                           <span className="pe-ico" style={tone(l.sec)}><Ic n={l.ic} size={14} /></span>{l.n}
                         </button>
                       ))}
-                      {!picker.all && <button type="button" className="more" onClick={() => setPicker({ sec, all: true })}>Show all slide types</button>}
+                      {!picker.all && extras.length > 0 && <button type="button" className="more" onClick={(e) => { e.stopPropagation(); setPicker({ sec, all: true }); }}>Show all slide types</button>}
                     </div>
                   )}
 
@@ -1261,7 +1502,7 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
                         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelId(x.id); } }}>
                         <span className="pe-grip" aria-hidden="true"><Ic n="grip" size={12} /></span>
                         <span className="pe-ico"><Ic n={LAY[x.layout].ic} size={15} /></span>
-                        <span className="pe-rt"><b>{rowName(x)}</b><small>{LAY[x.layout].tag}</small></span>
+                        <span className="pe-rt"><b>{rowName(x)}</b><small>{String(slides.indexOf(x) + 1).padStart(2, "0")} · {LAY[x.layout].tag}</small></span>
                         {x.voice && x.voice.mode !== "none" && <span className="pe-th-v2" title="This slide has a voice"><Ic n="speaker" size={11} /></span>}
                         <button type="button" className="pe-more" aria-label="Slide actions" onClick={(e) => { e.stopPropagation(); setSelId(x.id); setRowMenu(rowMenu === x.id ? null : x.id); }}><Ic n="dots" size={16} /></button>
                       </div>
@@ -1283,31 +1524,41 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
         </aside>
 
         <main className="pe-stage" ref={stage}>
+          {empty ? (
+            <div className="pe-start">
+              <span className="pe-start-i"><Ic n="layout" size={28} /></span>
+              <h2>Start building your content</h2>
+              <p>Your content is empty. Add only the slides you need, in any order. A quiz is optional: add one only if you want it.</p>
+              <div className="pe-start-grid">
+                {LAYOUTS.map((l) => (
+                  <button key={l.k} type="button" onClick={() => addSlide(l.k)}>
+                    <span className="pe-ico" style={tone(l.sec)}><Ic n={l.ic} size={16} /></span><b>{l.n}</b><small>{l.sec}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (<>
           <div className="pe-crumb">
             <span>SLIDE {idx + 1}</span> {lay.n} · {cur.sec} · click any text to edit
             {cur.ownBrand && <em className="pe-own">Custom style</em>}
           </div>
           <div className="pe-canvas"><SlideView key={cur.id} s={look} n={idx + 1} title={title} edit upd={upd} scale={scale} go={go} hasPrev={idx > 0} hasNext={idx < slides.length - 1} /></div>
+          </>)}
         </main>
 
         {/* properties */}
+        {!empty && (
         <aside className="pe-props">
           <div className="pe-ph"><small>Properties</small><b>{rowName(cur)}</b></div>
           <div className="pe-tabs" role="tablist">
-            {[["design", "Design"], ["content", "Content"], ["settings", "Settings"], ["voice", "Voice"]].map(([k, n]) => (
-              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{n}</button>
+            {[["design", "Design", "pal"], ["settings", "Settings", "clock"], ["voice", "Voice", "mic"]].map(([k, n, ic]) => (
+              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}><Ic n={ic} size={13} />{n}</button>
             ))}
           </div>
 
           {/* DESIGN */}
           {tab === "design" && (
-            <div className="pe-pane">
-              <div className={`pe-scope${cur.ownBrand ? " own" : ""}`}>
-                <span className="pe-scope-i"><Ic n="pal" size={16} /></span>
-                <span><b>{cur.ownBrand ? "This slide only" : "Course branding"}</b>
-                  <small>{cur.ownBrand ? "This slide uses its own styling." : "Changes apply to every slide that follows the course branding."}</small></span>
-                <button type="button" onClick={() => upd({ ownBrand: !cur.ownBrand })}>{cur.ownBrand ? "Use course style" : "Style this slide"}</button>
-              </div>
+            <div className="pe-pane pe-anim">
               <h4>Logo</h4>
               <LogoPanel />
               <h4>Theme</h4>
@@ -1328,10 +1579,20 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
                 })}
               </div>
               <Switch on={cur.deco !== false} set={(v) => upd({ deco: v })} t="Background shapes" d="Soft dots and circles behind the slide" />
-              <h4>Text size <em>{Math.round(cur.k * 100)}%</em></h4>
-              <input type="range" min="70" max="150" step="5" value={Math.round(cur.k * 100)} onChange={(e) => upd({ k: e.target.value / 100 })} />
+              <h4>Text colour</h4>
+              <div className="pe-swatches pe-tcols">
+                {TEXT_COLOURS.map(([c, n, tick]) => {
+                  const on = String(look.fg || "").toLowerCase() === c;
+                  return <button key={c} type="button" className={on ? "on" : ""} style={{ "--sw": c, "--ck": tick }} title={n} aria-label={n} aria-pressed={on} onClick={() => setLook({ fg: c })}>{on && <Ic n="check" size={13} />}</button>;
+                })}
+              </div>
+              <label className="pe-row"><input type="color" value={/^#[0-9a-f]{6}$/i.test(look.fg) ? look.fg : "#0f172a"} onChange={(e) => setLook({ fg: e.target.value })} /><span>Pick any text colour</span></label>
+              {(() => { const th = THEMES.find((t) => t.bg === look.bg); return th && th.fg !== look.fg ? <button className="pe-btn full" onClick={() => setLook({ fg: th.fg })}>Match the theme's text colour</button> : null; })()}
               <h4>Font</h4>
-              <select className="pe-sel full" value={look.font} onChange={(e) => setLook({ font: e.target.value })}>{FONTS.map(([n, v]) => <option key={n} value={v}>{n}</option>)}</select>
+              <div className="pe-wordbar">
+                <select className="pe-sel pe-fsel" value={look.font} onChange={(e) => setLook({ font: e.target.value })} aria-label="Font">{fontOpts}</select>
+                <SizeBox value={Math.round(cur.k * 100)} onChange={(n) => upd({ k: n / 100 })} />
+              </div>
               {cur.ownBrand && (
                 <button className="pe-btn full" onClick={() => { setBrand({ bg: cur.bg, fg: cur.fg, font: cur.font, accent: cur.accent || "" }); commit((sl) => sl.map((x) => ({ ...x, ownBrand: false }))); flash("Now the course branding for every slide"); }}>Make this the course branding</button>
               )}
@@ -1341,64 +1602,68 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
             </div>
           )}
 
-          {/* CONTENT */}
-          {tab === "content" && (
-            <div className="pe-pane">
-              {contentBody}
-
-              <details className="pe-det">
-                <summary>Slide type and section</summary>
-                <div>
-                  <span className="pe-lab">Section</span>
-                  <select className="pe-sel full" value={cur.sec} onChange={(e) => upd({ sec: e.target.value })} aria-label="Section">
-                    {SECTIONS.map((x) => <option key={x} value={x}>{x}</option>)}
-                  </select>
-                  {SECTIONS.map((sec) => (
-                    <div key={sec}>
-                      <p className="pe-gl">{sec}</p>
-                      <div className="pe-layouts">
-                        {LAYOUTS.filter((l) => l.sec === sec).map((l) => (
-                          <button key={l.k} className={cur.layout === l.k ? "on" : ""} onClick={() => setLayout(l.k)}>
-                            <span className="pe-ico" style={tone(l.sec)}><Ic n={l.ic} size={14} /></span><b>{l.n}</b>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            </div>
-          )}
-
           {/* SETTINGS */}
           {tab === "settings" && (
-            <div className="pe-pane">
-              <label className="pe-lab" htmlFor="pe-delay">Next button delay</label>
-              <select id="pe-delay" className="pe-sel full" value={cur.delay} onChange={(e) => upd({ delay: Number(e.target.value) })}>
-                {DELAYS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-              </select>
+            <div className="pe-pane pe-anim pe-settings">
+              <div className="pe-sum">
+                <div className="pe-sum-top"><b>Slide {idx + 1} of {slides.length}</b><small>{lay.n}</small></div>
+                <div className="pe-sum-chips">
+                  <em className={`c1${cur.delay ? " on" : ""}`}><Ic n="clock" size={12} /> Next: {fmtDelay(cur.delay)}</em>
+                  <em className={`c2${cur.duration ? " on" : ""}`}>{cur.duration ? `Limit ${fmtDelay(cur.duration)}` : "No time limit"}</em>
+                  <em className={`c3${cur.mandatory ? " on" : ""}`}>{cur.mandatory ? "Mandatory" : "Optional"}</em>
+                </div>
+              </div>
+
+              <h4>Next button delay</h4>
+              <DelayPicker value={cur.delay} onChange={(v) => upd({ delay: v })} duration={cur.duration} />
               <small className="pe-hint">{cur.delay ? "Learners cannot continue until the timer ends." : "Learners can continue as soon as the slide opens."}</small>
+              {cur.duration > 0 && cur.delay > cur.duration && <small className="pe-hint warn">The Next button delay is longer than the slide duration. Shorten the delay or increase the duration.</small>}
+              {cur.delay > 0 && !cur.nav && <small className="pe-hint warn">Navigation buttons are hidden, so this delay will not be visible to learners. Turn on “Show navigation buttons”.</small>}
 
-              <label className="pe-lab" htmlFor="pe-dur">Slide duration (seconds)</label>
+              <h4>Slide duration</h4>
+              <label className="pe-lab sm" htmlFor="pe-dur">Seconds (0 = no time limit)</label>
               <input id="pe-dur" className="pe-in" type="number" min="0" max="3600" value={cur.duration} onChange={(e) => quiet({ duration: clamp(e.target.value, 0, 3600) })} />
-              <small className="pe-hint">0 means the slide has no time limit.</small>
-              {cur.duration > 0 && cur.delay > cur.duration && <small className="pe-hint warn">The Next button delay is longer than the slide duration. Shorten the delay.</small>}
 
+              {QUIZ.includes(cur.layout) && (<>
+                <h4>Question timer</h4>
+                <QuizTimer id="pe-qt" value={cur.qtime} onChange={(v) => upd({ qtime: v })} />
+                <button className="pe-btn full" onClick={() => { commit((sl) => sl.map((x) => (QUIZ.includes(x.layout) ? { ...x, qtime: cur.qtime } : x))); flash(cur.qtime ? `${fmtT(cur.qtime)} set on every question` : "Time limits removed from every question"); }}>Use this time for all questions</button>
+                <h4>Scoring</h4>
+                <Field label="Points for a correct answer"><Chips opts={POINTS} val={cur.pts} on={(v) => upd({ pts: v })} /></Field>
+                <Field label="Difficulty"><Chips opts={LEVELS} val={cur.level} on={(v) => upd({ level: v })} /></Field>
+                {isChoice && <Switch on={cur.shufOpt} set={(v) => upd({ shufOpt: v })} t="Shuffle answer options" d="Different order each time" />}
+                <Switch on={cur.must} set={(v) => upd({ must: v })} t="Answer required" d="Learner must answer to continue" />
+              </>)}
+              {cur.layout === "config" && (<>
+                <h4>Quiz rules</h4>
+                <Field label="Pass mark (%)"><input className="pe-in" type="number" min="0" max="100" aria-label="Pass mark" value={cur.cfg.pass} onChange={(e) => quiet({ cfg: { ...cur.cfg, pass: clamp(e.target.value, 0, 100) } })} /></Field>
+                <Field label="Attempts allowed" hint="0 means learners can try as many times as they like.">
+                  <input className="pe-in" type="number" min="0" max="20" aria-label="Attempts allowed" value={cur.cfg.tries} onChange={(e) => quiet({ cfg: { ...cur.cfg, tries: clamp(e.target.value, 0, 20) } })} /></Field>
+                <Switch on={cur.cfg.shuffle} set={(v) => upd({ cfg: { ...cur.cfg, shuffle: v } })} t="Shuffle questions" d="Different order for each learner" />
+                <Switch on={cur.cfg.review} set={(v) => upd({ cfg: { ...cur.cfg, review: v } })} t="Show answers after" d="Learners can review the right answers" />
+                <h4>Default time per question</h4>
+                <QuizTimer id="pe-cqt" value={cur.cfg.qtime} onChange={(v) => upd({ cfg: { ...cur.cfg, qtime: v } })} />
+                <button className="pe-btn full" onClick={() => { commit((sl) => sl.map((x) => (QUIZ.includes(x.layout) ? { ...x, qtime: cur.cfg.qtime } : x))); flash(cur.cfg.qtime ? `${fmtT(cur.cfg.qtime)} set on every question` : "Time limits removed from every question"); }}>Give every question this time</button>
+                <Switch on={cur.cfg.showTimer} set={(v) => upd({ cfg: { ...cur.cfg, showTimer: v } })} t="Show countdown timer" d="Learners see the time left" />
+                <Switch on={cur.cfg.autoNext} set={(v) => upd({ cfg: { ...cur.cfg, autoNext: v } })} t="Move on when time ends" d="Unanswered counts as wrong" />
+              </>)}
+              {["video", "vidtext"].includes(cur.layout) && (<><h4>Video</h4>{videoFields}</>)}
+              {cur.layout === "content" && (<><h4>Picture</h4>
+                <ImageField label="Image URL" value={cur.img} onChange={(img) => quiet({ img })} />
+                <button className="pe-btn full" onClick={() => upd({ flip: !cur.flip })}><Ic n="swap" size={14} /> Picture on the {cur.flip ? "right" : "left"}</button></>)}
+
+              <h4>Behaviour</h4>
               <Switch on={cur.mandatory} set={(v) => upd({ mandatory: v })} t="Mandatory slide" d="Learner cannot skip ahead" />
               <Switch on={cur.nav} set={(v) => upd({ nav: v })} t="Show navigation buttons" d="Back and Next in the player" />
               <Switch on={cur.ownBrand} set={(v) => upd({ ownBrand: v })} t="Override branding" d="Use this slide's own styling" />
 
-              <label className="pe-lab" htmlFor="pe-notes">Slide notes</label>
-              <textarea id="pe-notes" className="pe-ta" rows="5" value={cur.notes} placeholder="Talking points, timing or context…" onChange={(e) => quiet({ notes: e.target.value })} />
-              <small className="pe-hint">Visible to authors only, in the editor and preview.</small>
-
-              <button className="pe-btn full" onClick={() => { commit((sl) => sl.map((x) => ({ ...x, delay: cur.delay, duration: cur.duration, mandatory: cur.mandatory, nav: cur.nav }))); flash("Settings applied to all slides"); }}>Apply these settings to all slides</button>
+              <button className="pe-btn full pe-apply" onClick={() => { commit((sl) => sl.map((x) => ({ ...x, delay: cur.delay, duration: cur.duration, mandatory: cur.mandatory, nav: cur.nav }))); flash(`Settings applied to all ${slides.length} slides`); }}>Apply these settings to all slides</button>
             </div>
           )}
 
           {/* VOICE */}
           {tab === "voice" && (
-            <div className="pe-pane">
+            <div className="pe-pane pe-anim">
               <h4>Narration for this slide</h4>
               <div className="pe-vmodes">
                 {[["none", "No voice", "Learners just read"], ["tts", "Read aloud", "Auto from slide text"], ["audio", "My voice", "Record or upload"]].map(([k, t, d]) => (
@@ -1411,9 +1676,9 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
                 <select className="pe-sel full" value={vc.lang} onChange={(e) => setVoice({ lang: e.target.value })}>
                   {VLANGS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
                 </select>
-                {!hasVoice && <small className="pe-hint warn">This device has no voice installed for this language, so it will use the default voice. For Tamil, install a Tamil voice in your system settings, or use “My voice”.</small>}
+                {!hasVoice && <small className="pe-hint warn">This device has no voice installed for this language, so it will use the default voice. Install an English voice in your system settings, or use “My voice”.</small>}
                 <h4>Speed <em>{vc.rate.toFixed(1)}×</em></h4>
-                <input type="range" min="0.7" max="1.4" step="0.1" value={vc.rate} onChange={(e) => setVoice({ rate: Number(e.target.value) })} />
+                <input type="range" className="pe-range" style={{ "--p": (vc.rate - 0.5) / 1.5 }} min="0.5" max="2" step="0.1" value={vc.rate} onChange={(e) => setVoice({ rate: Number(e.target.value) })} />
                 <h4>What will be read</h4>
                 <div className="pe-said">{slideText(cur) || "This slide has no text yet."}</div>
                 <button className="pe-btn full" onClick={playVoice}><Ic n={playing ? "stop" : "speaker"} size={14} /> {playing ? "Stop" : "Preview voice"}</button>
@@ -1444,6 +1709,7 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
             </div>
           )}
         </aside>
+        )}
       </div>
 
       <footer className="pe-foot"><b>{slides.length}</b> slides · <b>{qCount}</b> {qCount === 1 ? "question" : "questions"} · <b>{totalPts}</b> points{quizSecs > 0 && <> · <b>{fmtT(quizSecs)}</b> quiz time</>} · Shortcuts: Ctrl+Z undo · Ctrl+D duplicate · ↑ ↓ switch slides</footer>

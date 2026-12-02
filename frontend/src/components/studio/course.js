@@ -548,8 +548,8 @@ function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search }) {
         <div className="hero-bg"><HeroArt /></div>
         <div className="hero-text">
           <span className="hero-chip"><Icon d={I.wand} size={12} /> Lernevo Solutions</span>
-          <h1><span>Courses</span></h1>
-          <p>{courses.length} courses in this demo workspace · everything saves in your browser.</p>
+          <h1><span>Content Creation</span></h1>
+          <p>{courses.length} content items in this demo workspace · everything saves in your browser.</p>
           <div className="hero-chips">
             <span><i className="dot-green" /> {count("Published")} live</span>
             <span><i className="dot-amber" /> {count("In Review")} in review</span>
@@ -557,7 +557,7 @@ function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search }) {
           </div>
         </div>
         <div className="hero-actions">
-          <button className="btn btn-primary btn-lg" onClick={onCreate}><Icon d={I.plus} size={16} /> Create course</button>
+          <button className="btn btn-primary btn-lg" onClick={onCreate}><Icon d={I.plus} size={16} /> Create Content</button>
           <button className="btn btn-outline btn-lg" onClick={() => setTour(true)}><Icon d={I.play} size={13} /> Watch quick tour</button>
         </div>
       </section>
@@ -565,7 +565,7 @@ function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search }) {
 
       <div className="stats">
         {[
-          ["Total courses", courses.length, I.book, "t-blue"],
+          ["Total content items", courses.length, I.book, "t-blue"],
           ["Published", count("Published"), I.check, "t-green"],
           ["In review", count("In Review"), I.eye, "t-amber"],
           ["Drafts", count("Draft"), I.edit, "t-violet"],
@@ -586,12 +586,12 @@ function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search }) {
         <select className="sort"><option>Recently edited</option><option>Title</option></select>
       </div>
       <div className="section-heading">
-        <h2>{searching ? "Search results" : "Find a course"}</h2>
+        <h2>{searching ? "Search results" : "Find a content"}</h2>
         {searching && <span className="section-note">{shown.length} found</span>}
       </div>
       <label className="find-bar">
         <Icon d={I.search} size={19} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a course name, then press Edit or Preview" aria-label="Search a course by name" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a content name, then press Edit or Preview" aria-label="Search a content by name" />
         {q && <button type="button" className="find-x" aria-label="Clear search" onClick={() => setQ("")}>×</button>}
       </label>
       <div className="grid">
@@ -636,8 +636,8 @@ function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search }) {
         {!searching && (
           <div className="find-empty">
             <span className="find-ico"><Icon d={I.search} size={26} /></span>
-            <h3>Search to see your courses</h3>
-            <p>Type a course name in the search box above. The course card appears here with its <b>Edit</b> and <b>Preview</b> buttons.</p>
+            <h3>Search to see your content</h3>
+            <p>Type a content name in the search box above. The content card appears here with its <b>Edit</b> and <b>Preview</b> buttons.</p>
             {courses.length > 0 && (
               <div className="find-chips" role="group" aria-label="Quick find">
                 <small>Quick find</small>
@@ -649,7 +649,7 @@ function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search }) {
         {searching && !shown.length && (
           <div className="find-empty none">
             <span className="find-ico"><Icon d={I.search} size={26} /></span>
-            <h3>No course named “{q.trim()}”</h3>
+            <h3>No content named “{q.trim()}”</h3>
             <p>Check the spelling, or try a shorter part of the name{filter !== "All" ? `, or switch the “${filter}” filter back to All` : ""}.</p>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => { setQ(""); setFilter("All"); }}>Clear search</button>
           </div>
@@ -722,22 +722,35 @@ function CreateCourse({ onCancel, onSave }) {
     if (f.category === c) setF((p) => ({ ...p, category: rest[0] || "" }));
   };
   const setC = (k) => (e) => setCfg({ ...cfg, [k]: e.target.value });
+  const set2 = (k) => (e) => setCfg({ ...cfg, [k]: e.target.value });
+  const num = (v, lo, hi) => Math.max(lo, Math.min(hi, parseInt(v, 10) || 0));
+  const CERTS = [
+    ["Issue on pass", "Learners receive a certificate when they pass the quiz", I.award],
+    ["On completion", "Certificate is issued once the content is completed, no quiz needed", I.check],
+    ["None", "No certificate for this content", I.exit],
+  ];
   const steps = ["Basic information", "Learning configuration", "Branding & review"];
   const heads = [
-    { icon: I.book, t: "Tell us about your course", s: "A clear title and short description help employees decide to start." },
+    { icon: I.book, t: "Tell us about your content", s: "A clear title and short description help employees decide to start." },
     { icon: I.gear, t: "Set up the learning experience", s: "Duration, pass mark and certificate. You can fine-tune these in the editor." },
-    { icon: I.check, t: "Review and create", s: "Everything looks good? Create the course and jump straight into the editor." },
+    { icon: I.check, t: "Review and create", s: "Everything looks good? Create the content and jump straight into the editor." },
   ];
   const cat = f.category || "General";
   const initials = f.title.trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "NC";
   const pickFile = (file) => { if (file && file.type.startsWith("image/")) setF((p) => ({ ...p, img: URL.createObjectURL(file) })); };
-  const finish = (status) => onSave({
-    id: Date.now(), status, art: initials, sub: cat, tag: `${cat} · ${f.dept}`,
-    title: f.title || "Untitled course", desc: f.desc || "No description yet.", slides: 0, min: Number(cfg.dur) || 10, q: 0, img: f.img, done: 5, edited: "just now",
-    certificate: { ...DEFAULT_CERT, enabled: cfg.cert !== "None", signName: f.owner },
-  });
+  const finish = (status, openEditor = false) => {
+    const dur = num(cfg.dur, 1, 600) || 10;
+    const pass = num(cfg.pass, 0, 100);
+    const tries = cfg.attempts === "Unlimited" ? 0 : num(cfg.attempts, 1, 20);
+    onSave({
+      id: Date.now(), status, art: initials, sub: cat, tag: `${cat} · ${f.dept}`,
+      title: f.title.trim() || "Untitled content", desc: f.desc.trim() || "No description yet.", slides: 0, min: dur, q: 0, img: f.img, done: 5, edited: "just now",
+      category: cat, lang: f.lang, owner: f.owner, dept: f.dept, audience: f.audience, pass, tries, fresh: true,
+      certificate: { ...DEFAULT_CERT, enabled: cfg.cert !== "None", issueOn: cfg.cert === "On completion" ? "completion" : "pass", signName: f.owner },
+    }, openEditor);
+  };
   const ready = [
-    { ok: !!f.title.trim(), label: "Course title added" },
+    { ok: !!f.title.trim(), label: "Content title added" },
     { ok: !!f.desc.trim(), label: "Description added" },
     { ok: !!f.img, label: "Cover uploaded", optional: true },
   ];
@@ -747,8 +760,8 @@ function CreateCourse({ onCancel, onSave }) {
       <div className="wz-hero">
         <div className="wz-hero-text">
           <button className="link-back" onClick={onCancel}><Icon d={I.back} size={13} /> Back</button>
-          <span className="wz-chip"><Icon d={I.wand} size={12} /> New course</span>
-          <h1>Create a new <span>course</span></h1>
+          <span className="wz-chip"><Icon d={I.wand} size={12} /> New content</span>
+          <h1>Create new <span>content</span></h1>
           <p>Three quick steps, then you are in the editor. Nothing here is permanent — you can change it later.</p>
         </div>
         <div className="wz-hero-art"><WizArt /></div>
@@ -774,7 +787,7 @@ function CreateCourse({ onCancel, onSave }) {
             <div className="wz-body" key={step}>
               {step === 1 && (<>
                 <div className="wz-sec"><span>01</span> Basics</div>
-                <label className="field"><span>Course title</span>
+                <label className="field"><span>Content title</span>
                   <div className="wz-input"><Icon d={I.edit} size={16} /><input maxLength={70} value={f.title} onChange={set("title")} placeholder="e.g. Product Portfolio Essentials" /></div>
                   <small className="wz-count">{f.title.length}/70</small>
                   {!f.title && (
@@ -782,11 +795,11 @@ function CreateCourse({ onCancel, onSave }) {
                       {["Product Portfolio Essentials", "Data Security Basics", "Welcome to Lernevo"].map((t) => <button type="button" key={t} onClick={() => setF({ ...f, title: t })}>{t}</button>)}
                     </div>
                   )}</label>
-                <label className="field"><span>Course description</span>
+                <label className="field"><span>Content description</span>
                   <textarea rows="3" maxLength={220} value={f.desc} onChange={set("desc")} placeholder="A friendly, practical introduction to…" />
                   <small className="wz-hint"><span>One or two sentences — what will employees be able to do?</span><span>{f.desc.length}/220</span></small></label>
                 <div className="wz-sec"><span>02</span> Look and feel</div>
-                <div className="field"><span>Course thumbnail</span>
+                <div className="field"><span>Content thumbnail</span>
                   <label className={`wz-drop${over ? " over" : ""}${f.img ? " has" : ""}`}
                     onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
                     onDrop={(e) => { e.preventDefault(); setOver(false); pickFile(e.dataTransfer.files?.[0]); }}>
@@ -825,9 +838,9 @@ function CreateCourse({ onCancel, onSave }) {
                     </div>
                     {cats.length === 0 && !adding && <small>No categories yet. Add your first one.</small>}
                   </div>
-                  <div className="field span2"><span>Course language</span>
+                  <div className="field span2"><span>Content language</span>
                     <div className="wz-seg">
-                      {["English", "Tamil", "Hindi"].map((l) => <button type="button" key={l} className={f.lang === l ? "on" : ""} onClick={() => setF({ ...f, lang: l })}><Icon d={I.globe} size={13} /> {l}</button>)}
+                      {["English"].map((l) => <button type="button" key={l} className={f.lang === l ? "on" : ""} onClick={() => setF({ ...f, lang: l })}><Icon d={I.globe} size={13} /> {l}</button>)}
                     </div></div>
                   <label className="field"><span>Content owner</span><div className="wz-input"><Icon d={I.user} size={16} /><input value={f.owner} onChange={set("owner")} /></div></label>
                   <label className="field"><span>Department</span><div className="wz-input"><Icon d={I.grid} size={16} /><input value={f.dept} onChange={set("dept")} /></div></label>
@@ -836,20 +849,25 @@ function CreateCourse({ onCancel, onSave }) {
               </>)}
               {step === 2 && (
                 <div className="wz-cfg">
-                  <div className="field"><span>Estimated duration</span>
+                  <div className="field"><span>Estimated duration <b className="wz-bubble">{cfg.dur} min</b></span>
                     <div className="wz-pills">
                       {[10, 20, 30, 45, 60].map((m) => <button type="button" key={m} className={`wz-pill${Number(cfg.dur) === m ? " on" : ""}`} onClick={() => setCfg({ ...cfg, dur: m })}>{m} min</button>)}
-                    </div></div>
+                    </div>
+                    <div className="wz-custom"><label htmlFor="wz-dur">Custom</label>
+                      <input id="wz-dur" type="number" min="1" max="600" value={cfg.dur} onChange={(e) => setCfg({ ...cfg, dur: e.target.value === "" ? "" : num(e.target.value, 1, 600) })} /><em>minutes</em></div></div>
                   <div className="field"><span>Pass mark <b className="wz-bubble">{cfg.pass}%</b></span>
-                    <input type="range" className="wz-range" min="40" max="100" step="5" value={cfg.pass} onChange={setC("pass")} style={{ "--p": `${((cfg.pass - 40) / 60) * 100}%` }} />
-                    <small>Learners need at least {cfg.pass}% on the quiz to pass.</small></div>
+                    <input type="range" className="wz-range" min="0" max="100" step="1" value={cfg.pass} onChange={(e) => setCfg({ ...cfg, pass: num(e.target.value, 0, 100) })}
+                      style={{ "--p": cfg.pass >= 100 ? "100%" : cfg.pass <= 0 ? "0%" : `calc(${cfg.pass}% + ${(0.5 - cfg.pass / 100) * 26}px)` }} />
+                    <small>{cfg.pass === 0 ? "0% means everyone passes." : `Learners need at least ${cfg.pass}% on the quiz to pass.`}</small></div>
                   <div className="field"><span>Quiz attempts allowed</span>
                     <div className="wz-seg">
-                      {["Unlimited", "3", "1"].map((a) => <button type="button" key={a} className={cfg.attempts === a ? "on" : ""} onClick={() => setCfg({ ...cfg, attempts: a })}>{a === "Unlimited" ? "Unlimited" : `${a} ${a === "1" ? "attempt" : "attempts"}`}</button>)}
-                    </div></div>
+                      {["Unlimited", "1", "2", "3", "5"].map((a) => <button type="button" key={a} className={cfg.attempts === a ? "on" : ""} onClick={() => setCfg({ ...cfg, attempts: a })}>{a === "Unlimited" ? "Unlimited" : `${a} ${a === "1" ? "attempt" : "attempts"}`}</button>)}
+                    </div>
+                    <div className="wz-custom"><label htmlFor="wz-att">Custom</label>
+                      <input id="wz-att" type="number" min="1" max="20" placeholder="Unlimited" value={cfg.attempts === "Unlimited" ? "" : cfg.attempts} onChange={(e) => setCfg({ ...cfg, attempts: e.target.value === "" ? "Unlimited" : String(num(e.target.value, 1, 20)) })} /><em>attempts</em></div></div>
                   <div className="field"><span>Certificate</span>
                     <div className="wz-opts">
-                      {[["Issue on pass", "Learners receive a certificate when they pass", I.award], ["None", "No certificate for this course", I.exit]].map(([k, d, ic]) => (
+                      {CERTS.map(([k, d, ic]) => (
                         <button type="button" key={k} className={`wz-opt${cfg.cert === k ? " on" : ""}`} onClick={() => setCfg({ ...cfg, cert: k })}>
                           <span className="wz-opt-ico"><Icon d={ic} size={18} /></span><b>{k}</b><small>{d}</small>
                         </button>
@@ -862,12 +880,20 @@ function CreateCourse({ onCancel, onSave }) {
                   <div className="wz-done">
                     <div className="wz-confetti" aria-hidden="true">{Array.from({ length: 18 }).map((_, i) => <span key={i} style={{ left: `${(i * 5.6 + 2) % 100}%`, animationDelay: `${(i % 6) * 0.12}s`, background: ["#22d3ee", "#a78bfa", "#f472b6", "#fbbf24", "#34d399"][i % 5] }} />)}</div>
                     <span className="wz-done-ico"><Icon d={I.check} size={22} /></span>
-                    <div><b>{f.title || "Untitled course"}</b><small>is ready to be created. You can edit everything later.</small></div>
+                    <div><b>{f.title || "Untitled content"}</b><small>is ready to be created. You can edit everything later.</small></div>
                   </div>
-                  <div className="wz-facts">
-                    {[["Category", cat], ["Language", f.lang], ["Owner", f.owner], ["Department", f.dept], ["Audience", f.audience], ["Duration", `${cfg.dur} min`], ["Pass mark", `${cfg.pass}%`], ["Attempts", cfg.attempts], ["Certificate", cfg.cert]].map(([k, v]) => (
-                      <div key={k}><small>{k}</small><b>{v || "—"}</b></div>
-                    ))}
+                  <div className="wz-facts wz-edit">
+                    <label className="span3"><small>Title</small><input maxLength={70} value={f.title} onChange={set("title")} placeholder="Untitled content" /></label>
+                    <label className="span3"><small>Description</small><textarea rows="2" maxLength={220} value={f.desc} onChange={set("desc")} placeholder="No description yet." /></label>
+                    <label><small>Category</small><select value={f.category} onChange={set("category")}>{cats.map((c) => <option key={c} value={c}>{c}</option>)}{!cats.length && <option value="">General</option>}</select></label>
+                    <label><small>Language</small><select value={f.lang} onChange={set("lang")}><option>English</option></select></label>
+                    <label><small>Owner</small><input value={f.owner} onChange={set("owner")} /></label>
+                    <label><small>Department</small><input value={f.dept} onChange={set("dept")} /></label>
+                    <label><small>Audience</small><input value={f.audience} onChange={set("audience")} /></label>
+                    <label><small>Duration (min)</small><input type="number" min="1" max="600" value={cfg.dur} onChange={(e) => setCfg({ ...cfg, dur: e.target.value === "" ? "" : num(e.target.value, 1, 600) })} /></label>
+                    <label><small>Pass mark (%)</small><input type="number" min="0" max="100" value={cfg.pass} onChange={(e) => setCfg({ ...cfg, pass: num(e.target.value, 0, 100) })} /></label>
+                    <label><small>Attempts</small><input type="number" min="1" max="20" placeholder="Unlimited" value={cfg.attempts === "Unlimited" ? "" : cfg.attempts} onChange={(e) => setCfg({ ...cfg, attempts: e.target.value === "" ? "Unlimited" : String(num(e.target.value, 1, 20)) })} /></label>
+                    <label><small>Certificate</small><select value={cfg.cert} onChange={set2("cert")}>{CERTS.map(([k]) => <option key={k} value={k}>{k}</option>)}</select></label>
                   </div>
                   <ul className="wz-ready">
                     {ready.map((r) => (
@@ -887,7 +913,7 @@ function CreateCourse({ onCancel, onSave }) {
               <button className="btn btn-ghost" onClick={() => finish("Draft")}>Save as draft</button>
               {step < 3
                 ? <button className="btn btn-primary" onClick={() => setStep(step + 1)}>Continue <Icon d={I.next} size={13} /></button>
-                : <button className="btn btn-primary" onClick={() => finish("Draft")}>Create course <Icon d={I.check} size={13} /></button>}
+                : <button className="btn btn-primary" onClick={() => finish("Draft", true)}>Create content <Icon d={I.check} size={13} /></button>}
             </div>
           </div>
         </div>
@@ -901,7 +927,7 @@ function CreateCourse({ onCancel, onSave }) {
             </div>
             <div className="wz-prev-body">
               <small className="wz-prev-tag">{cat} · {f.dept}</small>
-              <h3>{f.title || "Your course title"}</h3>
+              <h3>{f.title || "Your content title"}</h3>
               <p>{f.desc || "Your short description will appear here so employees know what to expect."}</p>
               <div className="wz-prev-meta"><span><Icon d={I.clock} size={12} /> {cfg.dur} min</span><span><Icon d={I.users} size={12} /> {f.audience || "Everyone"}</span><span>{f.lang}</span></div>
               <div className="wz-prev-bar"><i style={{ width: `${step * 33.4}%` }} /></div>
@@ -1109,7 +1135,7 @@ export default function Course() {
         <main className="content">
           <CreateCourse
             onCancel={() => setView("courses")}
-            onSave={(c) => { setCourses([c, ...courses]); setView("courses"); }}
+            onSave={(c, openEditor) => { setCourses([c, ...courses]); setCurrent(c); setView(openEditor ? "editor" : "courses"); }}
           />
         </main>
       </div>
@@ -1121,7 +1147,7 @@ export default function Course() {
       {view === "create" && (
         <CreateCourse
           onCancel={() => setView("courses")}
-          onSave={(c) => { setCourses([c, ...courses]); setView("courses"); }}
+          onSave={(c, openEditor) => { setCourses([c, ...courses]); setCurrent(c); setView(openEditor ? "editor" : "courses"); }}
         />
       )}
       {/* landing + player now live inside Preview.js */}

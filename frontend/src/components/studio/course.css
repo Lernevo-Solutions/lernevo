@@ -623,8 +623,8 @@ label.btn { cursor: pointer; }
 .wz-panel .field { gap: 8px; }
 .wz-panel .field > span { font-size: 13px; font-weight: 700; color: #1a2540; }
 .wz-panel .field input:not([type=range]), .wz-panel .field select, .wz-panel .field textarea { border: 1.5px solid #e1e8f5; border-radius: 13px; padding: 13px 15px; font-size: 14px; background: #f8faff; transition: border-color .2s, box-shadow .2s, background .2s; }
-.wz-panel .field input:hover, .wz-panel .field select:hover, .wz-panel .field textarea:hover { border-color: #c7d6f7; background: #fff; }
-.wz-panel .field input:focus, .wz-panel .field select:focus, .wz-panel .field textarea:focus { border-color: #2456ed; background: #fff; box-shadow: 0 0 0 4px #2456ed1f; }
+.wz-panel .field input:not([type=range]):hover, .wz-panel .field select:hover, .wz-panel .field textarea:hover { border-color: #c7d6f7; background: #fff; }
+.wz-panel .field input:not([type=range]):focus, .wz-panel .field select:focus, .wz-panel .field textarea:focus { border-color: #2456ed; background: #fff; box-shadow: 0 0 0 4px #2456ed1f; }
 .wz-panel .field select { appearance: none; padding-right: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232456ed' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
 .wz-panel .field small { font-size: 11.5px; color: #7f93c9; }
 .wz-count { text-align: right; margin-top: -2px; }
@@ -938,3 +938,24 @@ label.btn { cursor: pointer; }
 .card-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 10.5px; color: #64748b; }
 .card-id b { padding: 2px 8px; border-radius: 6px; background: #f1f4fa; color: #334155; font-family: ui-monospace, Menlo, monospace; font-size: 10px; letter-spacing: .02em; }
 .card-id span { display: inline-flex; align-items: center; gap: 4px; }
+/* ===== create wizard v2: custom values, editable review ===== */
+.wz-custom { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.wz-custom label { font-size: 12.5px; font-weight: 700; color: #64748b; }
+.wz-custom input { width: 92px; padding: 9px 12px; border: 1.5px solid #dbe4f6; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 700; color: #101a35; transition: border-color .15s, box-shadow .15s; }
+.wz-custom input:focus { outline: 0; border-color: #2f6df6; box-shadow: 0 0 0 4px #2f6df61f; }
+.wz-custom em { font-style: normal; font-size: 12.5px; color: #7f93c9; font-weight: 600; }
+.wz-scale { display: flex; justify-content: space-between; margin: 6px 4px 0; font-size: 11px; font-weight: 700; color: #94a3c4; }
+.wz-opts { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 900px) { .wz-opts { grid-template-columns: 1fr; } }
+.wz-facts.wz-edit label { display: grid; gap: 4px; padding: 12px 14px; border-radius: 14px; background: #f6f9ff; border: 1px solid #e6edfb; transition: border-color .15s, box-shadow .15s, background .15s; }
+.wz-facts.wz-edit label:focus-within { background: #fff; border-color: #2f6df6; box-shadow: 0 0 0 4px #2f6df61a; }
+.wz-facts.wz-edit .span3 { grid-column: 1 / -1; }
+.wz-facts.wz-edit input, .wz-facts.wz-edit select, .wz-facts.wz-edit textarea { width: 100%; border: 0; outline: 0; background: transparent; padding: 2px 0; font: inherit; font-size: 14px; font-weight: 700; color: #101a35; resize: none; }
+.wz-facts.wz-edit select { cursor: pointer; }
+
+/* pass mark slider: the colour fill always shows (also on hover / focus) and reaches the very end at 100 */
+.wz-panel .field input.wz-range { padding: 0; border: 0; background: linear-gradient(90deg, #2f6df6, #7c3aed) 0 / var(--p) 100% no-repeat, #e3e9f6; box-shadow: none; }
+.wz-panel .field input.wz-range:focus, .wz-panel .field input.wz-range:hover { background: linear-gradient(90deg, #2f6df6, #7c3aed) 0 / var(--p) 100% no-repeat, #e3e9f6; box-shadow: none; }
+.wz-range:focus-visible { outline: 0; }
+.wz-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px #2f6df633, 0 4px 12px #2b4fe74d; }
+.wz-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 5px #2f6df633, 0 4px 12px #2b4fe74d; }

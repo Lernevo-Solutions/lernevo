@@ -15,7 +15,14 @@ import { CertificateDownload } from "./Certificate"; // the certificate designed
 
 const SAMPLE_VIDEO = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4";
 const DEFAULT_VOICE = { mode: "none", lang: "en-IN", rate: 1, name: "", has: false };
-const RATES = [0.8, 1, 1.25, 1.5];
+const LANGS = ["en-IN", "en-US", "en-GB"];
+const SPEEDS = Array.from({ length: 16 }, (_, i) => Math.round((0.5 + i * 0.1) * 10) / 10);   // 0.5, 0.6, 0.7 … 2.0 (same steps as the editor slider)
+// speed comes only from the editor (Voice tab, 0.5x to 2x); the player never keeps its own copy
+const speedOf = (s) => { const r = Number(s && s.voice && s.voice.rate); return r >= 0.5 && r <= 2 ? r : 1; };
+const FONT_URL = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Poppins:wght@400;600;700;800&family=Montserrat:wght@400;600;700;800&family=Roboto:wght@400;500;700&family=Open+Sans:wght@400;600;700&family=Lato:wght@400;700;900&family=Nunito:wght@400;600;700;800&family=Raleway:wght@400;600;700;800&family=DM+Sans:wght@400;500;700&family=Work+Sans:wght@400;600;700&family=Outfit:wght@400;600;700&family=Manrope:wght@400;600;700;800&family=Sora:wght@400;600;700&family=Quicksand:wght@400;600;700&family=Rubik:wght@400;500;700&family=Playfair+Display:wght@400;600;700;800&family=Merriweather:wght@400;700;900&family=Lora:wght@400;600;700&family=Roboto+Slab:wght@400;600;700&family=Oswald:wght@400;500;700&family=Bebas+Neue&family=Pacifico&family=Caveat:wght@400;700&family=Baloo+2:wght@400;600;700;800&display=swap";
+if (typeof document !== "undefined" && !document.getElementById("lv-fonts")) {
+  const l = document.createElement("link"); l.id = "lv-fonts"; l.rel = "stylesheet"; l.href = FONT_URL; document.head.appendChild(l);
+}
 
 /* ---------- icons ---------- */
 const P = {
@@ -86,7 +93,7 @@ const loadSlides = (course) => {
 };
 
 /* ---------- narrator: browser voice OR recorded audio ---------- */
-function useNarrator(rateRef) {
+function useNarrator(rateRef, overrideRef) {
   const [state, setState] = useState("idle");        // idle | playing | paused
   const [sents, setSents] = useState([]);
   const [si, setSi] = useState(-1);
@@ -142,6 +149,8 @@ function useNarrator(rateRef) {
     hardStop();
     const token = run.current;
     const vc = { ...DEFAULT_VOICE, ...(slide.voice || {}) };
+    rateRef.current = (overrideRef && overrideRef.current) || speedOf(slide);   // learner choice, else the speed the author set in the editor
+    if (!LANGS.includes(vc.lang)) vc.lang = DEFAULT_VOICE.lang;
     if (!opts.text && vc.mode === "audio") {
       const b = await aGet(slide.id).catch(() => null);
       if (token !== run.current) return;
@@ -179,8 +188,17 @@ function useNarrator(rateRef) {
     else if (state === "playing") speakFrom(j.idx);
   };
 
+  /* jump to the previous / next sentence (or 5 seconds for a recorded voice) */
+  const seek = (d) => {
+    const j = job.current; if (!j) return;
+    if (j.kind === "audio") { if (audio.current) audio.current.currentTime = Math.max(0, audio.current.currentTime + d * 5); return; }
+    const i = Math.min(j.sents.length - 1, Math.max(0, j.idx + d));
+    j.idx = i; setSi(i); setProg(i / j.sents.length);
+    if (state === "playing") speakFrom(i);
+  };
+
   useEffect(() => stop, [stop]);
-  return { state, sents, si, prog, play, pause, resume, stop, applyRate };
+  return { state, sents, si, prog, play, pause, resume, stop, applyRate, seek };
 }
 
 /* ---------- little helpers ---------- */
@@ -285,6 +303,8 @@ function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, 
     if (L === "multi") return (s.answers || []).includes(k) ? " right" : pick.includes(k) ? " wrong" : " dim";
     return k === s.answer ? " right" : pick === k ? " wrong" : " dim";
   };
+  const certOn = !course || !course.certificate || course.certificate.enabled !== false;
+  const earnCert = certOn && (passed || (course && course.certificate && course.certificate.issueOn === "completion"));   // "On completion": no quiz pass needed
   const retry = <button className="pv-cert" onClick={onRetry}><Ic n="replay" size={16} /> Retry the quiz</button>;
   const cards = (list, num) => (
     <div className="pv-cards" style={num ? undefined : { gridTemplateColumns: "repeat(2, 1fr)" }}>
@@ -316,13 +336,13 @@ function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, 
       <div className="pv-body">
         {(L === "welcome" || L === "thanks") && (
           <div className="pv-hero">
-            {L === "thanks" && passed && <span className="pv-medal pv-r" style={r(0)}><Ic n="award" size={34} /></span>}
+            {L === "thanks" && earnCert && <span className="pv-medal pv-r" style={r(0)}><Ic n="award" size={34} /></span>}
             <h1 className="pv-title pv-r" style={r(1)}>{L === "thanks" && name ? `${s.title}, ${name.split(" ")[0]}!` : s.title}</h1>
             {s.body && <p className="pv-text pv-r" style={r(2)}>{s.body}</p>}
             {L === "thanks" && (
               <div className="pv-r pv-thx" style={r(3)}>
                 {score && <span className={`pv-score${passed ? "" : " bad"}`}><Ic n={passed ? "check" : "x"} size={14} /> Quiz score {score}</span>}
-                {passed
+                {!certOn ? (passed ? null : retry) : earnCert
                   ? <CertificateDownload course={course} name={name || "Learner"} score={result.total ? result.pct : undefined} className="pv-cert" icon={<Ic n="dl" size={16} />} />
                   : <>{retry}<p className="pv-note">You need {result.mark}% or more in the quiz to get your certificate.</p></>}
               </div>
@@ -430,17 +450,18 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
   const [i, setI] = useState(Math.min(Math.max(startAt || 0, 0), slides.length - 1));
   const [dir, setDir] = useState(1);
   const [auto, setAuto] = useState(startAuto);
-  const [rate, setRate] = useState(1);
   const [answers, setAnswers] = useState(startAnswers || {});
   const root = useRef(null);
-  const rateRef = useRef(1); rateRef.current = rate;
+  const rateRef = useRef(1);
   const autoRef = useRef(auto); autoRef.current = auto;
   const iRef = useRef(0); iRef.current = i;
   const timer = useRef(null);
   const blockedRef = useRef(false), liveRef = useRef(null), timeUpRef = useRef(null);
   const [timedOut, setTimedOut] = useState({});
   const [tick, setTick] = useState({ id: null, left: 0 });
-  const nar = useNarrator(rateRef);
+  const overrideRef = useRef(null);                // the learner's own speed (null = follow the author)
+  const [userRate, setUserRate] = useState(null);
+  const nar = useNarrator(rateRef, overrideRef);
   const s = slides[i];
   const total = slides.length;
   const pct = ((i + 1) / total) * 100;
@@ -479,17 +500,17 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const toggleVoice = () => {
-    if (nar.state === "playing") nar.pause();
+    if (nar.state === "playing") { nar.pause(); if (autoRef.current) { autoRef.current = false; setAuto(false); clearTimeout(timer.current); } }  // pausing also stops voice-guided auto-advance
     else if (nar.state === "paused") nar.resume();
     else narrate(s);
   };
-  const toggleAuto = () => {
-    const v = !auto; setAuto(v); autoRef.current = v;
-    clearTimeout(timer.current);
-    if (v && nar.state === "idle") narrate(s);
-    if (!v && nar.state === "playing") nar.pause();
+  const slideRate = speedOf(s);
+  const shownRate = userRate || slideRate;
+  const setSpeed = (n) => { overrideRef.current = n; rateRef.current = n || slideRate; setUserRate(n); setTimeout(nar.applyRate, 0); };
+  const stepSpeed = (d) => {
+    let k = 0; SPEEDS.forEach((v, j) => { if (Math.abs(v - shownRate) < Math.abs(SPEEDS[k] - shownRate)) k = j; });
+    setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, k + d))]);
   };
-  const cycleRate = () => { const n = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; rateRef.current = n; setRate(n); setTimeout(nar.applyRate, 0); };
 
   const pick = (k) => {
     setAnswers((a) => ({ ...a, [s.id]: k }));
@@ -594,13 +615,15 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
             </button>
           </div>
           <div className="pv-cap">
-            <div className="pv-cap-top"><span><Ic n="speaker" size={11} /> {vlabel}</span><Wave on={playing} /></div>
+            <div className="pv-cap-top"><span><Ic n="speaker" size={11} /> {vlabel}</span><Wave on={playing} />{nar.sents.length > 1 && nar.si >= 0 && <em style={{ fontStyle: "normal", marginLeft: "auto", fontSize: 11, fontWeight: 700, opacity: .6 }}>{nar.si + 1} / {nar.sents.length}</em>}</div>
             <p key={nar.si}>{caption}</p>
           </div>
           <div className="pv-vctl">
-            <button className="pv-chip" onClick={() => { nar.stop(); narrate(s); }} title="Replay"><Ic n="replay" size={13} /></button>
-            <button className="pv-chip" onClick={cycleRate} title="Speed">{rate}x</button>
-            <button className={`pv-chip auto${auto ? " on" : ""}`} onClick={toggleAuto} title="Autoplay: read every slide and move on by itself"><Ic n="spark" size={13} /> Auto</button>
+            <span className="pv-spd" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <button className="pv-chip" onClick={() => stepSpeed(-1)} disabled={shownRate <= SPEEDS[0]} title="Slower" aria-label="Slower voice">−</button>
+              <button className="pv-chip" onClick={() => setSpeed(null)} title={userRate ? "Back to the course speed" : "Voice speed"} aria-label="Voice speed">{shownRate}×</button>
+              <button className="pv-chip" onClick={() => stepSpeed(1)} disabled={shownRate >= SPEEDS[SPEEDS.length - 1]} title="Faster" aria-label="Faster voice">+</button>
+            </span>
           </div>
         </div>
 
@@ -740,6 +763,15 @@ export default function Preview({ course, onExit, onClose, onFinish, startSlide 
   const [stage, setStage] = useState(jump || saved ? "play" : "landing");
   const [learner, setLearner] = useState((saved && saved.name) || "");
   const [auto, setAuto] = useState(false);
+  if (!slides.length) return (
+    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#f6f8fd", fontFamily: "inherit" }}>
+      <div style={{ textAlign: "center", maxWidth: 380, padding: 28, background: "#fff", borderRadius: 20, boxShadow: "0 18px 40px #1d2b4520" }}>
+        <h2 style={{ margin: "0 0 8px", color: "#0f172a" }}>Nothing to preview yet</h2>
+        <p style={{ margin: "0 0 18px", color: "#64748b", lineHeight: 1.6 }}>This content has no slides. Open the editor and add your first slide.</p>
+        <button type="button" onClick={onClose || onExit} style={{ padding: "10px 20px", border: 0, borderRadius: 99, background: "#0ea5e9", color: "#fff", fontWeight: 700, cursor: "pointer" }}>Back to the editor</button>
+      </div>
+    </div>
+  );
   if (stage === "play")
     return <Player course={course} slides={slides} name={learner} startAuto={auto} startAt={jump ? startSlide : saved ? saved.i : 0} startAnswers={saved ? saved.answers : undefined} onClose={onExit || onClose} onFinish={onFinish || (() => window.location.assign("/courses"))} />;
   return <Landing course={course} slides={slides} onExit={onExit} onStart={(n, a) => { setLearner(n); setAuto(a); setStage("play"); }} />;
