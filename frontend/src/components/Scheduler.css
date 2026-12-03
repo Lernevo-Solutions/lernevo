@@ -744,3 +744,102 @@ button.sc-hday:hover { filter: brightness(.95); transform: translateY(-1px); }
 .sc-board:not(.sc-board--month) .sc-bcell { width: 126px; }
 .sc-board--month .sc-brow { grid-template-columns: 150px repeat(var(--n), 126px); }
 .sc-board--month .sc-bcell { width: 120px; }
+
+/* ---------- Muted admin review palette ---------- */
+.sc {
+  --ts-bg: #f5f8fe;
+  --ts-card: #fff;
+  --ts-ink: #14213d;
+  --ts-mute: #5b6b8c;
+  --ts-line: #dce6f9;
+  --ts-soft: #edf3ff;
+  --ts-blue: #2f6bff;
+  --ts-blue-d: #1746c4;
+  --ts-focus: #a9c3f4;
+  --ts-today: #edf4ff;
+  --ts-ok: #16805f;
+  --ts-okb: #e8f5ef;
+  --ts-pen: #96620c;
+  --ts-penb: #fff6e5;
+  --ts-ot: #8b5e32;
+  --ts-otb: #fbf2e8;
+  --ts-off: #56647b;
+  --ts-offb: #edf0f5;
+  --ts-lv: #a34e5c;
+  --ts-lvb: #fbf0f1;
+  --ts-hol: #675a99;
+  --ts-holb: #f2f0f9;
+  --ts-teal: #32756b;
+  --ts-tealb: #edf7f4;
+  --lb: #f5f8fe;
+  --lb2: #eaf1ff;
+  --lb3: #dce6f9;
+  --lbt: #2f6bff;
+  color: var(--ts-ink);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.sc-t-project { --t: #315a9b; --tb: #edf3ff; }
+.sc-t-meeting { --t: #635c88; --tb: #f3f0fa; }
+.sc-t-training { --t: #8b6b35; --tb: #fbf5e9; }
+.sc-t-visit { --t: #9a5573; --tb: #fbf0f5; }
+.sc-t-shift { --t: #32756b; --tb: #edf7f4; }
+.sc-t-other { --t: #556277; --tb: #f0f3f7; }
+.sc-t-holiday { --t: #8b6b35; --tb: #fbf5e9; }
+.sc-hero, .sc-hero--me {
+  color: #14213d;
+  background: #f2f6ff;
+  border-color: #dce6f9;
+  box-shadow: none;
+}
+.sc-hero::before, .sc-hero::after { background: rgba(255, 255, 255, .7); }
+.sc-hero h1 { color: #1746c4; }
+.sc-hero p, .sc-eyebrow { color: #536482; }
+.sc-eyebrow { background: #e8efff; }
+.sc-hbtn, .sc-hero .sc-hbtn--solid, .sc-next .sc-hbtn--solid {
+  color: #2458b8;
+  background: #fff;
+  border-color: #d5e1f5;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.sc-hbtn:hover, .sc-hero .sc-hbtn--solid:hover, .sc-next .sc-hbtn--solid:hover { background: #edf3ff; }
+.sc-lead-card { color: #14213d; background: #eaf1ff; }
+.sc-lead-card .sc-av, .sc-tic, .sc-tic--all, .sc-lead { color: #2458b8; background: #e5eeff; }
+.sc .sc-av { color: #1554c0; background: #e5eeff; }
+.sc-tic { background: hsl(var(--h, 220) 75% 95%); color: hsl(var(--h, 220) 45% 42%); }
+.sc-kic, .sc-chip { filter: none; }
+.sc-btn--pri, .sc-pg--n.is-on, .sc-sday.is-on, .sc-bday.is-today {
+  color: #2458b8;
+  background: #eaf1ff;
+  border-color: #d5e1f5;
+  box-shadow: none;
+}
+.sc-btn--pri:hover { color: #1746c4; background: #dce8ff; border-color: #c8d9fa; }
+.sc-bday.is-today, .sc-bday.is-today b, .sc-sday.is-on b, .sc-sday.is-on small { color: #2458b8; }
+.sc-bday.is-today .sc-load { color: #2458b8; background: #fff; }
+.sc-seg { background: #edf3ff; }
+.sc-seg button[aria-selected="true"] { color: #1746c4; background: #fff; box-shadow: 0 1px 4px rgba(23, 70, 196, .12); }
+.sc-sday.is-on .sc-dot, .sc-dot { background: #6d91d6; }
+.sc-dot--none { background: #dce6f9; }
+.sc-bday, .sc-bcell, .sc-bcell.is-today, .sc-bcell.is-wknd {
+  color: #344565;
+  background: #f8faff;
+  border-color: #e3eaf6;
+}
+.sc-bday b { color: #14213d; }
+.sc-brow { border-top-color: #e6edf8; }
+.sc-trange, .sc-bcell .sc-trange, .sc-trange--hol, .sc-bcell .sc-trange--hol {
+  color: #31527d;
+  background: #eaf1ff;
+  border-left-color: #8aa8df;
+}
+.sc-trange--hol, .sc-bcell .sc-trange--hol { color: #8b6b35; background: #fbf5e9; border-left-color: #d8c49d; }
+.sc-ack, .sc-gotit, .sc-hday, .sc-holbar, .sc-hpop-r, .sc-hcode { color: #96620c; background: #fff6e5; }
+.sc-ack.is-ok { color: #16805f; background: #e8f5ef; }
+.sc-typebtn[aria-pressed="true"], .sc-typebtn:hover { color: #2458b8; background: #edf3ff; border-color: #b7caec; }
+.sc-btn--danger, .sc-btn--solid { color: #fff; background: #52698f; border-color: #52698f; }
+.sc-err { color: #a34e5c; background: #fbf0f1; }
+.sc-mtree { background: #f5f8fe; border-color: #dce6f9; }
+.sc-mdd-btn, .sc-mdd-menu { border-color: #dce6f9; }
+.sc-bcell.is-wknd { background-image: repeating-linear-gradient(135deg, #f3f6fc 0 6px, #fff 6px 7px); }
+.sc-24-bar i.is-on { background: #8aa8df; }
