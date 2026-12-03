@@ -49,6 +49,7 @@ export const ROUTE_MAP = {
   "User Assignments": "/user-assignments",
   Organizations: "/organizations",
   "Job Codes": "/job",
+  "Roles & Assistants": "/roles-assistants",
   // Timesheet section: Scheduler is the first page. /timesheet with no ?tab= also opens the Scheduler.
   Scheduler: "/timesheet?tab=scheduler",
   Timesheets: "/timesheet?tab=timesheet",
@@ -90,6 +91,7 @@ export const NAV_SECTIONS = [
       { icon: Users, label: "Users" },
       { icon: UserCog, label: "User Assignments" },
       { icon: Briefcase, label: "Job Codes" },
+      { icon: UserCog, label: "Roles & Assistants" },
     ],
   },
   {

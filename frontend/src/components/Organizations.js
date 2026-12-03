@@ -88,40 +88,54 @@ const EMPTY_FORM = {
 
 // Existing HR pages use localStorage directly. Namespace their keys while the
 // organization workspace is mounted so each company gets its own saved module data.
-let organizationStorageScope = null;
+const ORGANIZATION_STORAGE_BRIDGE = Symbol.for("lernevo.organizationStorageBridge");
 let storageMethodsOriginal = null;
+let storageMethodsWrapped = null;
 const unscopedStorageKeys = new Set(["lv-role", "lernevo_user", "user", "role", "lv-organizations", "lv-organization-hr-data"]);
 function setOrganizationStorageScope(organizationName) {
   const storage = window.Storage?.prototype;
   if (!storage) return;
-  if (!storageMethodsOriginal) {
-    storageMethodsOriginal = { getItem: storage.getItem, setItem: storage.setItem, removeItem: storage.removeItem };
-    storage.getItem = function (key) {
-      const name = String(key);
-      const scopedKey = organizationStorageScope && !unscopedStorageKeys.has(name)
-        ? `lv-organization-workspace:${encodeURIComponent(organizationStorageScope)}:${name}` : name;
-      return storageMethodsOriginal.getItem.call(this, scopedKey);
+  let bridge = storage[ORGANIZATION_STORAGE_BRIDGE];
+  if (!bridge) {
+    const original = { getItem: storage.getItem, setItem: storage.setItem, removeItem: storage.removeItem };
+    bridge = { original, wrapped: null, scope: null };
+    bridge.wrapped = {
+      getItem(key) {
+        const name = String(key);
+        const scopedKey = bridge.scope && !unscopedStorageKeys.has(name)
+          ? `lv-organization-workspace:${encodeURIComponent(bridge.scope)}:${name}` : name;
+        return original.getItem.call(this, scopedKey);
+      },
+      setItem(key, value) {
+        const name = String(key);
+        const scopedKey = bridge.scope && !unscopedStorageKeys.has(name)
+          ? `lv-organization-workspace:${encodeURIComponent(bridge.scope)}:${name}` : name;
+        return original.setItem.call(this, scopedKey, value);
+      },
+      removeItem(key) {
+        const name = String(key);
+        const scopedKey = bridge.scope && !unscopedStorageKeys.has(name)
+          ? `lv-organization-workspace:${encodeURIComponent(bridge.scope)}:${name}` : name;
+        return original.removeItem.call(this, scopedKey);
+      },
     };
-    storage.setItem = function (key, value) {
-      const name = String(key);
-      const scopedKey = organizationStorageScope && !unscopedStorageKeys.has(name)
-        ? `lv-organization-workspace:${encodeURIComponent(organizationStorageScope)}:${name}` : name;
-      return storageMethodsOriginal.setItem.call(this, scopedKey, value);
-    };
-    storage.removeItem = function (key) {
-      const name = String(key);
-      const scopedKey = organizationStorageScope && !unscopedStorageKeys.has(name)
-        ? `lv-organization-workspace:${encodeURIComponent(organizationStorageScope)}:${name}` : name;
-      return storageMethodsOriginal.removeItem.call(this, scopedKey);
-    };
+    Object.defineProperty(storage, ORGANIZATION_STORAGE_BRIDGE, { value: bridge, configurable: false });
   }
-  organizationStorageScope = organizationName || null;
+  bridge.scope = organizationName || null;
+  storageMethodsOriginal = bridge.original;
+  storageMethodsWrapped = bridge.wrapped;
+  Object.assign(storage, bridge.wrapped);
 }
 function restoreStorageMethods() {
   if (!storageMethodsOriginal || !window.Storage?.prototype) return;
-  Object.assign(window.Storage.prototype, storageMethodsOriginal);
-  organizationStorageScope = null;
+  const storage = window.Storage.prototype;
+  const bridge = storage[ORGANIZATION_STORAGE_BRIDGE];
+  if (bridge) bridge.scope = null;
+  Object.keys(storageMethodsOriginal).forEach((method) => {
+    if (storage[method] === storageMethodsWrapped?.[method]) storage[method] = storageMethodsOriginal[method];
+  });
   storageMethodsOriginal = null;
+  storageMethodsWrapped = null;
 }
 
 const persistedHookSetters = new Map();

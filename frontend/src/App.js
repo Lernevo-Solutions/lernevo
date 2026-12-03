@@ -56,6 +56,7 @@ import TrainerRolesPage from "./components/Trainer";
 import UserPage from "./components/user";
 import JobCode from "./components/jobcode";
 import Organizations from "./components/Organizations";
+import RolesStart from "./components/RolesStart";
 import UserAssignments from "./components/UserAssignments";
 import AdminDashboardContent from "./components/AdminDashboardContent";
 import Timesheet from "./components/Timesheet";
@@ -95,6 +96,7 @@ const AppLayout = () => {
     "/trainer/roles",
     "/feedback",
     "/organizations",
+    "/roles-assistants",
     "/user-assignments",
     "/timesheet",
     "/document",
@@ -124,6 +126,7 @@ const AppLayout = () => {
     "/templates",
     "/job",
     "/organizations",
+    "/roles-assistants",
     "/user-assignments",
     "/admin-dashboard",
     "/timesheet",
@@ -256,6 +259,7 @@ const AppLayout = () => {
         <Route path="/skilldashboard" element={<SkilDashboard />} />
         <Route path="/job" element={<JobCode />} />
         <Route path="/organizations" element={<Organizations />} />
+        <Route path="/roles-assistants" element={<AdminLayout><RolesStart /></AdminLayout>} />
         <Route path="/user-assignments" element={<UserAssignments />} />
         <Route path="/admin-dashboard" element={<AdminDashboardContent />} />
         <Route
