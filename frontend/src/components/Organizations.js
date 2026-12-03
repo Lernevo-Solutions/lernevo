@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Search,
   Plus,
@@ -26,6 +26,17 @@ import {
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import { useOrganizations, useAssignments } from "./Orgstore";
+import Timesheet from "./Timesheet";
+import Leavepermission from "./Leavepermission";
+import Payslip from "./Payslip";
+import Document from "./Document";
+import Performance from "./Performance";
+import GoalsReview from "./GoalsReview";
+import Jobportal from "./Jobportal";
+import Onboarding from "./onboarding";
+import Offboarding from "./Offboarding";
+import Hrreport from "./Hrreport";
+import OrganizationSettings from "./Setting";
 import "./Organizations.css";
 
 const STATUS_OPTIONS = ["All", "Active", "Inactive"];
@@ -75,18 +86,228 @@ const EMPTY_FORM = {
   status: "Active",
 };
 
+// Existing HR pages use localStorage directly. Namespace their keys while the
+// organization workspace is mounted so each company gets its own saved module data.
+let organizationStorageScope = null;
+let storageMethodsOriginal = null;
+const unscopedStorageKeys = new Set(["lv-role", "lernevo_user", "user", "role", "lv-organizations", "lv-organization-hr-data"]);
+function setOrganizationStorageScope(organizationName) {
+  const storage = window.Storage?.prototype;
+  if (!storage) return;
+  if (!storageMethodsOriginal) {
+    storageMethodsOriginal = { getItem: storage.getItem, setItem: storage.setItem, removeItem: storage.removeItem };
+    storage.getItem = function (key) {
+      const name = String(key);
+      const scopedKey = organizationStorageScope && !unscopedStorageKeys.has(name)
+        ? `lv-organization-workspace:${encodeURIComponent(organizationStorageScope)}:${name}` : name;
+      return storageMethodsOriginal.getItem.call(this, scopedKey);
+    };
+    storage.setItem = function (key, value) {
+      const name = String(key);
+      const scopedKey = organizationStorageScope && !unscopedStorageKeys.has(name)
+        ? `lv-organization-workspace:${encodeURIComponent(organizationStorageScope)}:${name}` : name;
+      return storageMethodsOriginal.setItem.call(this, scopedKey, value);
+    };
+    storage.removeItem = function (key) {
+      const name = String(key);
+      const scopedKey = organizationStorageScope && !unscopedStorageKeys.has(name)
+        ? `lv-organization-workspace:${encodeURIComponent(organizationStorageScope)}:${name}` : name;
+      return storageMethodsOriginal.removeItem.call(this, scopedKey);
+    };
+  }
+  organizationStorageScope = organizationName || null;
+}
+function restoreStorageMethods() {
+  if (!storageMethodsOriginal || !window.Storage?.prototype) return;
+  Object.assign(window.Storage.prototype, storageMethodsOriginal);
+  organizationStorageScope = null;
+  storageMethodsOriginal = null;
+}
+
+const persistedHookSetters = new Map();
+const SKIP_PERSISTENCE = Symbol("skip-persistence");
+const GLOBAL_APPEARANCE_ATTRIBUTES = ["data-lv-theme", "data-lv-scale", "data-lv-density", "data-lv-motion", "data-lv-lang", "lang"];
+
+function captureGlobalAppearance() {
+  const root = document.documentElement;
+  const rootStyles = ["--lv-accent", "--lv-zoom"].reduce((styles, property) => {
+    styles[property] = { value: root.style.getPropertyValue(property), priority: root.style.getPropertyPriority(property) };
+    return styles;
+  }, {});
+  return {
+    attributes: Object.fromEntries(GLOBAL_APPEARANCE_ATTRIBUTES.map((name) => [name, root.getAttribute(name)])),
+    rootStyles,
+    bodyZoom: document.body?.style.zoom || "",
+    hadAppearanceStyle: Boolean(document.getElementById("lv-appearance-style")),
+  };
+}
+
+function restoreGlobalAppearance(snapshot) {
+  if (!snapshot) return;
+  const root = document.documentElement;
+  Object.entries(snapshot.attributes).forEach(([name, value]) => {
+    if (value == null) root.removeAttribute(name);
+    else root.setAttribute(name, value);
+  });
+  Object.entries(snapshot.rootStyles).forEach(([property, { value, priority }]) => {
+    if (value) root.style.setProperty(property, value, priority);
+    else root.style.removeProperty(property);
+  });
+  if (document.body) document.body.style.zoom = snapshot.bodyZoom;
+  if (!snapshot.hadAppearanceStyle) document.getElementById("lv-appearance-style")?.remove();
+}
+
+function encodeHookValue(value, seen = new WeakSet()) {
+  if (value === undefined) return { __orgWorkspaceValue: "undefined" };
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : { __orgWorkspaceValue: "number", value: String(value) };
+  if (typeof value === "bigint") return { __orgWorkspaceValue: "bigint", value: String(value) };
+  if (typeof value === "function" || typeof value === "symbol") return SKIP_PERSISTENCE;
+  if (value instanceof Date) return { __orgWorkspaceValue: "date", value: value.toISOString() };
+  if (value instanceof Set) {
+    const items = [...value].map((item) => encodeHookValue(item, seen));
+    return items.includes(SKIP_PERSISTENCE) ? SKIP_PERSISTENCE : { __orgWorkspaceValue: "set", value: items };
+  }
+  if (value instanceof Map) {
+    const items = [...value.entries()].map(([key, item]) => [encodeHookValue(key, seen), encodeHookValue(item, seen)]);
+    return items.some(([key, item]) => key === SKIP_PERSISTENCE || item === SKIP_PERSISTENCE) ? SKIP_PERSISTENCE : { __orgWorkspaceValue: "map", value: items };
+  }
+  if (typeof Blob !== "undefined" && value instanceof Blob) return SKIP_PERSISTENCE;
+  if (typeof value !== "object" || seen.has(value)) return SKIP_PERSISTENCE;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null && !Array.isArray(value)) return SKIP_PERSISTENCE;
+  seen.add(value);
+  const output = Array.isArray(value) ? value.map((item) => encodeHookValue(item, seen)) : Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, encodeHookValue(item, seen)])
+  );
+  seen.delete(value);
+  if (Array.isArray(output) ? output.includes(SKIP_PERSISTENCE) : Object.values(output).includes(SKIP_PERSISTENCE)) return SKIP_PERSISTENCE;
+  return output;
+}
+
+function decodeHookValue(value) {
+  if (!value || typeof value !== "object") return value;
+  if (value.__orgWorkspaceValue === "undefined") return undefined;
+  if (value.__orgWorkspaceValue === "date") return new Date(value.value);
+  if (value.__orgWorkspaceValue === "set") return new Set(value.value.map(decodeHookValue));
+  if (value.__orgWorkspaceValue === "map") return new Map(value.value.map(([key, item]) => [decodeHookValue(key), decodeHookValue(item)]));
+  if (value.__orgWorkspaceValue === "bigint") return window.BigInt(value.value);
+  if (value.__orgWorkspaceValue === "number") return Number(value.value);
+  if (Array.isArray(value)) return value.map(decodeHookValue);
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, decodeHookValue(item)]));
+}
+
+function moduleHookStorageKey(organizationName, moduleId, componentPath, hookIndex) {
+  return `lv-organization-workspace:${encodeURIComponent(organizationName)}:module-state:v1:${encodeURIComponent(moduleId)}:${encodeURIComponent(componentPath)}:${hookIndex}`;
+}
+
+function readPersistedHookState(key) {
+  try {
+    const raw = storageMethodsOriginal
+      ? storageMethodsOriginal.getItem.call(window.localStorage, key)
+      : window.localStorage.getItem(key);
+    if (raw == null) return { found: false };
+    return { found: true, value: decodeHookValue(JSON.parse(raw)) };
+  } catch (error) { return { found: false }; }
+}
+
+function writePersistedHookState(key, value) {
+  try {
+    const encoded = encodeHookValue(value);
+    if (encoded === SKIP_PERSISTENCE) return;
+    const serialized = JSON.stringify(encoded);
+    if (storageMethodsOriginal) storageMethodsOriginal.setItem.call(window.localStorage, key, serialized);
+    else window.localStorage.setItem(key, serialized);
+  } catch (error) { /* Continue using component state if browser storage is unavailable. */ }
+}
+
+function persistElementTree(node, context, path = "root", index = 0) {
+  if (Array.isArray(node)) return node.map((child, childIndex) => persistElementTree(child, context, path, childIndex));
+  if (!React.isValidElement(node)) return node;
+  const type = node.type;
+  const typeName = typeof type === "function" ? (type.displayName || type.name || "Component") : "Element";
+  const childPath = `${path}/${typeName}:${node.key == null ? index : node.key}`;
+  if (typeof type === "function") {
+    return React.createElement(PersistedModuleComponent, {
+      key: childPath,
+      ...context,
+      component: type,
+      componentProps: node.props,
+      componentPath: childPath,
+    });
+  }
+  if (type === React.Fragment) {
+    return React.cloneElement(node, undefined, persistElementTree(node.props.children, context, childPath));
+  }
+  if (!node.props || node.props.children === undefined) return node;
+  return React.cloneElement(node, undefined, persistElementTree(node.props.children, context, childPath));
+}
+
+function PersistedModuleComponent({ organizationName, moduleId, component: Component, componentProps = {}, componentPath = "module", persistState = true }) {
+  const cachePrefix = `${organizationName}:${moduleId}:${componentPath}:`;
+  useEffect(() => () => {
+    for (const key of persistedHookSetters.keys()) if (key.startsWith(cachePrefix)) persistedHookSetters.delete(key);
+  }, [cachePrefix]);
+
+  const internals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  const dispatcher = internals?.H;
+  if (!persistState || !dispatcher?.useState) {
+    const output = Component(componentProps);
+    return persistElementTree(output, { organizationName, moduleId, persistState }, componentPath);
+  }
+
+  let hookIndex = 0;
+  const persistedDispatcher = Object.create(dispatcher);
+  persistedDispatcher.useState = (initialValue) => {
+    const index = hookIndex++;
+    const storageKey = moduleHookStorageKey(organizationName, moduleId, componentPath, index);
+    const restored = readPersistedHookState(storageKey);
+    const [value, dispatch] = dispatcher.useState.call(dispatcher, restored.found ? restored.value : initialValue);
+    const setterKey = `${organizationName}:${moduleId}:${componentPath}:${index}`;
+    let binding = persistedHookSetters.get(setterKey);
+    if (!binding) {
+      binding = { dispatch, value, storageKey, setter: null };
+      binding.setter = (nextValue) => {
+        const next = typeof nextValue === "function" ? nextValue(binding.value) : nextValue;
+        binding.value = next;
+        writePersistedHookState(binding.storageKey, next);
+        binding.dispatch(typeof next === "function" ? () => next : next);
+      };
+      persistedHookSetters.set(setterKey, binding);
+    }
+    binding.dispatch = dispatch;
+    binding.value = value;
+    binding.storageKey = storageKey;
+    return [value, binding.setter];
+  };
+
+  let output;
+  internals.H = persistedDispatcher;
+  try { output = Component(componentProps); }
+  finally { internals.H = dispatcher; }
+  return persistElementTree(output, { organizationName, moduleId, persistState }, componentPath);
+}
+
 export default function Organizations() {
   const [organizations, setOrganizations] = useOrganizations();
-  const [, setAssignments] = useAssignments();
+  const [assignments, setAssignments] = useAssignments();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [statusOpen, setStatusOpen] = useState(false);
   const [selected, setSelected] = useState(null);
   const [activeOrganization, setActiveOrganization] = useState(null);
+  const [visitedOrganizations, setVisitedOrganizations] = useState([]);
   const [activeModule, setActiveModule] = useState("employees");
   const [organizationData, setOrganizationData] = useState(loadOrganizationData);
   const [recordDraft, setRecordDraft] = useState("");
   const [employeeDraft, setEmployeeDraft] = useState({ name: "", department: "", designation: "", email: "", status: "Active" });
+  const allAssignmentsRef = useRef(null);
+  const globalAppearanceRef = useRef(null);
+  setOrganizationStorageScope(activeOrganization?.name || null);
+  useEffect(() => {
+    setOrganizationStorageScope(activeOrganization?.name || null);
+    return () => restoreStorageMethods();
+  }, []);
 
   // modal: { mode: "add" | "edit" | "view" | "delete", org?: original org being edited/viewed/deleted }
   const [modal, setModal] = useState(null);
@@ -113,7 +334,14 @@ export default function Organizations() {
   };
 
   const openWorkspace = (org) => {
+    if (!activeOrganization && allAssignmentsRef.current == null) {
+      allAssignmentsRef.current = assignments;
+      globalAppearanceRef.current = captureGlobalAppearance();
+    }
+    setOrganizationStorageScope(org.name);
+    if (allAssignmentsRef.current) setAssignments(allAssignmentsRef.current.filter((assignment) => assignment.organization === org.name));
     setActiveOrganization(org);
+    setVisitedOrganizations((visited) => visited.some((item) => item.name === org.name) ? visited : [...visited, org]);
     setActiveModule("employees");
     setOrganizationData((current) => {
       const orgData = current[org.name] || {};
@@ -136,13 +364,61 @@ export default function Organizations() {
     });
   };
 
+  const closeWorkspace = () => {
+    restoreGlobalAppearance(globalAppearanceRef.current);
+    globalAppearanceRef.current = null;
+    setOrganizationStorageScope(null);
+    if (allAssignmentsRef.current) setAssignments(allAssignmentsRef.current);
+    allAssignmentsRef.current = null;
+    setActiveOrganization(null);
+  };
+
+  const renderWorkspaceModule = (moduleId, org) => {
+    if (moduleId === "employees") {
+      const rows = organizationData[org.name]?.employees || [];
+      return <>
+        <div className="orgs-module-header"><div><h2>Employees</h2><p>Employee directory · {org.name}</p></div>{activeOrganization?.name === org.name && <button className="orgs-add-btn" onClick={() => setModal({ mode: "record" })}><Plus size={16} /> Add Employee</button>}</div>
+        <div className="orgs-module-stats"><article><span>{rows.length}</span><small>Employees</small></article><article><span>{org.status}</span><small>Organization status</small></article><article><span>Sample data</span><small>Workspace source</small></article></div>
+        <div className="orgs-table-wrap"><table className="orgs-table orgs-data-table orgs-employee-table"><thead><tr>{EMPLOYEE_COLUMNS.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}>{EMPLOYEE_COLUMNS.map((column, index) => <td key={column}>{row.values[index] || "—"}</td>)}</tr>)}</tbody></table></div>
+      </>;
+    }
+    const Components = {
+      leave: Leavepermission,
+      payslips: Payslip,
+      compliance: Document,
+      performance: Performance,
+      goals: GoalsReview,
+      "job-portal": Jobportal,
+      onboarding: Onboarding,
+      offboarding: Offboarding,
+      reports: Hrreport,
+      settings: OrganizationSettings,
+    };
+    const ModuleComponent = Components[moduleId];
+    return ModuleComponent ? <PersistedModuleComponent organizationName={org.name} moduleId={moduleId} component={ModuleComponent} persistState={moduleId !== "settings"} /> : null;
+  };
+
+  const renderTimesheet = (org) => {
+    const employees = (organizationData[org.name]?.employees || []).map((employee, index) => ({ id: index + 1, name: employee.values[0], role: employee.values[2], dept: employee.values[1], team: employee.values[1].toLowerCase().replace(/\W+/g, "-"), rule: "general", leaves: [] }));
+    const departments = [...new Set(employees.map((employee) => employee.dept))];
+    const config = {
+      labels: { employees: "Employees", departments: "Departments", teams: "Teams" },
+      tasks: ["Project work", "Meetings", "Operations", "Training", "Support"],
+      shifts: { general: { name: "General shift", workDays: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", brk: 1, tz: "Asia/Kolkata", desc: "Mon–Fri" } },
+      teams: departments.map((department) => ({ id: department.toLowerCase().replace(/\W+/g, "-"), name: `${department} Team`, lead: employees.find((employee) => employee.dept === department)?.id })),
+      employees,
+    };
+    return <PersistedModuleComponent organizationName={org.name} moduleId="timekeeping" component={Timesheet} componentProps={{ tab: activeModule === "timesheets" ? "timesheet" : "scheduler", role: "superadmin", config }} />;
+  };
+
   const activeModuleConfig = activeModule === "employees"
     ? { id: "employees", label: "Employees", icon: Users, columns: EMPLOYEE_COLUMNS }
     : HR_MODULES.find((module) => module.id === activeModule);
   const activeRows = activeOrganization && (organizationData[activeOrganization.name]?.[activeModule] || []);
   const addWorkspaceRecord = (event) => {
     event.preventDefault();
-    if (!recordDraft.trim() || !activeOrganization) return;
+    const addingEmployee = activeModule === "employees";
+    if ((!addingEmployee && !recordDraft.trim()) || (addingEmployee && !employeeDraft.name.trim()) || !activeOrganization) return;
     const next = {
       ...organizationData,
       [activeOrganization.name]: {
@@ -200,6 +476,9 @@ export default function Organizations() {
       if (selected === modal.org.name && modal.org.name !== form.name) {
         setSelected(form.name);
       }
+      if (modal.org.name !== form.name) {
+        setVisitedOrganizations((visited) => visited.map((org) => org.name === modal.org.name ? { ...form } : org));
+      }
     }
     closeModal();
   };
@@ -207,6 +486,7 @@ export default function Organizations() {
   const handleConfirmDelete = () => {
     setOrganizations((prev) => prev.filter((o) => o.name !== modal.org.name));
     if (selected === modal.org.name) setSelected(null);
+    setVisitedOrganizations((visited) => visited.filter((org) => org.name !== modal.org.name));
     setOrganizationData((current) => {
       const next = { ...current };
       delete next[modal.org.name];
@@ -224,32 +504,7 @@ export default function Organizations() {
       <div className={`orgs-shell-main ${activeOrganization ? "orgs-shell-main-workspace" : ""}`}>
         {!activeOrganization && <Topbar />}
         <div className="orgs-page">
-          {activeOrganization ? (
-            <section className="orgs-workspace">
-              <div className="orgs-workspace-topline">
-                <button className="orgs-back-btn" onClick={() => setActiveOrganization(null)}><ArrowLeft size={16} /> All organizations</button>
-                <span className="orgs-current-org"><Building2 size={15} /> {activeOrganization.name}</span>
-              </div>
-              <div className="orgs-workspace-heading">
-                <div className="orgs-icon-box"><Building2 /></div>
-                <div><div className="orgs-title">{activeOrganization.name}</div><div className="orgs-subtitle">Organization HR Operations workspace</div></div>
-              </div>
-              <div className="orgs-workspace-layout">
-                <nav className="orgs-module-nav" aria-label="HR Operations modules">
-                  <div className="orgs-nav-label">HR OPERATIONS</div>
-                  {[{ id: "employees", label: "Employees", icon: Users }, ...HR_MODULES].map((module) => {
-                    const Icon = module.icon;
-                    return <button key={module.id} className={`orgs-module-link ${activeModule === module.id ? "is-active" : ""}`} onClick={() => setActiveModule(module.id)}><Icon size={16} /><span>{module.label}</span></button>;
-                  })}
-                </nav>
-                <div className="orgs-module-content">
-                  <div className="orgs-module-header"><div><h2>{activeModuleConfig.label}</h2><p>Sample records for {activeOrganization.name}</p></div><button className="orgs-add-btn" onClick={() => setModal({ mode: "record" })}><Plus size={16} /> Add {activeModuleConfig.label === "Employees" ? "Employee" : "Record"}</button></div>
-                  <div className="orgs-module-stats"><article><span>{activeRows?.length || 0}</span><small>{activeModuleConfig.label}</small></article><article><span>{activeOrganization.status}</span><small>Organization status</small></article><article><span>Sample data</span><small>Workspace source</small></article></div>
-                  <div className="orgs-table-wrap"><table className="orgs-table orgs-data-table"><thead><tr>{activeModuleConfig.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{activeRows?.length ? activeRows.map((row) => <tr key={row.id}>{activeModuleConfig.columns.map((column, index) => <td key={column}>{row.values[index] || "—"}</td>)}</tr>) : <tr><td colSpan={activeModuleConfig.columns.length} className="orgs-empty-row">No records yet. Add one to this organization’s workspace.</td></tr>}</tbody></table></div>
-                </div>
-              </div>
-            </section>
-          ) : <>
+          {!activeOrganization && <>
           <div className="orgs-header">
             <div className="orgs-header-left">
               <div className="orgs-icon-box">
@@ -409,6 +664,39 @@ export default function Organizations() {
             </div>
           </div>
           </>}
+          <div className="orgs-workspace-cache">
+            {visitedOrganizations.map((org) => (
+              <section key={org.name} className={`orgs-workspace ${activeOrganization?.name === org.name ? "is-active" : "is-cached"}`}>
+                <div className="orgs-workspace-topline">
+                  <button className="orgs-back-btn" onClick={closeWorkspace}><ArrowLeft size={16} /> All organizations</button>
+                  <span className="orgs-current-org"><Building2 size={15} /> {org.name}</span>
+                </div>
+                <div className="orgs-workspace-heading">
+                  <div className="orgs-icon-box"><Building2 /></div>
+                  <div><div className="orgs-title">{org.name}</div><div className="orgs-subtitle">Organization HR Operations workspace</div></div>
+                </div>
+                <div className="orgs-workspace-layout">
+                  <nav className="orgs-module-nav" aria-label={`${org.name} HR Operations modules`}>
+                    <div className="orgs-nav-label">HR OPERATIONS</div>
+                    {[{ id: "employees", label: "Employees", icon: Users }, ...HR_MODULES].map((module) => {
+                      const Icon = module.icon;
+                      return <button key={module.id} className={`orgs-module-link ${activeModule === module.id ? "is-active" : ""}`} onClick={() => setActiveModule(module.id)}><Icon size={16} /><span>{module.label}</span></button>;
+                    })}
+                  </nav>
+                  <div className="orgs-module-content orgs-native-module-content">
+                    <div className={`orgs-module-panel orgs-timesheet-panel ${activeModule === "scheduler" || activeModule === "timesheets" ? "is-active" : ""}`}>
+                      {renderTimesheet(org)}
+                    </div>
+                    {[{ id: "employees", label: "Employees" }, ...HR_MODULES.filter((module) => module.id !== "scheduler" && module.id !== "timesheets")].map((module) => (
+                      <div key={module.id} data-module={module.id} className={`orgs-module-panel ${activeModule === module.id ? "is-active" : ""}`}>
+                        {renderWorkspaceModule(module.id, org)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            ))}
+          </div>
         </div>
       </div>
 

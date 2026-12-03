@@ -629,33 +629,61 @@
 .orgs-shell-main { position: relative; flex: 1 1 auto; min-width: 0; height: 100vh; overflow-y: auto; padding-top: 64px; }
 .orgs-shell-workspace { width: 100%; height: 100vh; min-height: 100vh; overflow: hidden; }
 .orgs-shell-main-workspace { width: 100%; height: 100vh; padding-top: 0; overflow: hidden auto; }
-.orgs-shell-main-workspace .orgs-page { width: 100%; min-height: 100vh; padding: 18px 22px 24px; }
-.orgs-shell-main-workspace .orgs-workspace { width: 100%; min-height: calc(100vh - 42px); }
-.orgs-shell-main-workspace .orgs-workspace-topline { margin-bottom: 14px; }
-.orgs-shell-main-workspace .orgs-workspace-heading { margin-bottom: 16px; }
-.orgs-shell-main-workspace .orgs-workspace-layout { grid-template-columns: 218px minmax(0, 1fr); gap: 14px; width: 100%; }
-.orgs-shell-main-workspace .orgs-module-nav { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
-.orgs-shell-main-workspace .orgs-module-content { width: 100%; padding: 18px; }
+.orgs-shell-main-workspace .orgs-page {
+  --org-workspace-blue: #3b6bf5;
+  --org-workspace-border: #e7eaef;
+  --org-workspace-muted: #6b7280;
+  width: 100%;
+  min-height: 100vh;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+}
+.orgs-shell-main-workspace .orgs-page :is(h1, h2, h3, h4, p, button, input, select, textarea) { font-family: inherit; }
+.orgs-shell-main-workspace .orgs-page :is(input, select, textarea) { color: var(--text); }
+.orgs-shell-main-workspace .orgs-page button { line-height: 1.35; }
+.orgs-shell-main-workspace .orgs-workspace { width: 100%; min-height: 100vh; }
+.orgs-shell-main-workspace .orgs-workspace-topline { min-height: 48px; margin-bottom: 0; padding: 8px 18px; }
+.orgs-shell-main-workspace .orgs-workspace-heading { margin: 0 18px 12px; }
+.orgs-shell-main-workspace .orgs-workspace-layout { grid-template-columns: 218px minmax(0, 1fr); gap: 12px; width: 100%; }
+.orgs-shell-main-workspace .orgs-module-nav { position: sticky; top: 12px; height: fit-content; max-height: calc(100vh - 24px); padding-bottom: 6px; overflow-y: auto; }
+.orgs-shell-main-workspace .orgs-module-nav { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.orgs-shell-main-workspace .orgs-module-content { width: 100%; padding: 16px 18px 20px 6px; }
+.orgs-shell-main-workspace .orgs-native-module-content { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.orgs-workspace.is-cached { display: none; }
+.orgs-module-panel { display: none; min-width: 0; }
+.orgs-module-panel.is-active { display: block; }
+.orgs-module-panel[data-module="employees"] { padding: 18px; border: 1px solid var(--border); border-radius: 14px; background: #fff; }
+.orgs-timesheet-panel { width: 100%; }
+.orgs-timesheet-panel .ts-wrap { padding-bottom: 16px; }
+.orgs-timesheet-panel > * { max-width: 100%; }
 .orgs-shell-main-workspace .orgs-module-header { margin-bottom: 14px; }
 .orgs-shell-main-workspace .orgs-module-stats { gap: 10px; margin-bottom: 14px; }
 .orgs-shell-main-workspace .orgs-table-wrap { width: 100%; }
-.orgs-shell-main-workspace .orgs-data-table { min-width: 920px; }
-.orgs-shell-main-workspace .orgs-data-table th,
-.orgs-shell-main-workspace .orgs-data-table td { padding: 13px 16px; }
-.orgs-shell-main-workspace .orgs-data-table th:nth-child(1) { width: 22%; }
-.orgs-shell-main-workspace .orgs-data-table th:nth-child(2) { width: 20%; }
-.orgs-shell-main-workspace .orgs-data-table th:nth-child(3) { width: 20%; }
-.orgs-shell-main-workspace .orgs-data-table th:nth-child(4) { width: 26%; }
-.orgs-shell-main-workspace .orgs-data-table th:nth-child(5) { width: 12%; }
-.orgs-shell-main-workspace .orgs-data-table td { white-space: nowrap; }
+.orgs-shell-main-workspace .orgs-employee-table { width: 100%; min-width: 0; table-layout: fixed; }
+.orgs-shell-main-workspace .orgs-employee-table th,
+.orgs-shell-main-workspace .orgs-employee-table td { padding: 12px 14px; }
+.orgs-shell-main-workspace .orgs-employee-table th:nth-child(1) { width: 19%; }
+.orgs-shell-main-workspace .orgs-employee-table th:nth-child(2) { width: 20%; }
+.orgs-shell-main-workspace .orgs-employee-table th:nth-child(3) { width: 21%; }
+.orgs-shell-main-workspace .orgs-employee-table th:nth-child(4) { width: 26%; }
+.orgs-shell-main-workspace .orgs-employee-table th:nth-child(5) { width: 14%; }
+.orgs-shell-main-workspace .orgs-employee-table td { overflow-wrap: anywhere; white-space: normal; }
+.orgs-shell-main-workspace .orgs-module-panel { min-width: 0; }
+.orgs-shell-main-workspace .orgs-module-panel > * { max-width: 100%; }
+.orgs-shell-main-workspace :is(table, [role="table"]) { max-width: 100%; }
+.orgs-shell-main-workspace :is(input, select, textarea) { max-width: 100%; }
 
 @media (max-width: 900px) {
-  .orgs-shell-main-workspace .orgs-page { padding: 14px 16px 20px; }
   .orgs-shell-main-workspace .orgs-workspace-layout { grid-template-columns: 1fr; gap: 12px; }
-  .orgs-shell-main-workspace .orgs-module-nav { position: static; max-height: none; }
+  .orgs-shell-main-workspace .orgs-module-nav { position: static; max-height: none; border-left: 1px solid var(--border); border-radius: 14px; margin: 0 12px; }
+  .orgs-shell-main-workspace .orgs-module-content { padding: 12px; }
 }
 @media (max-width: 560px) {
-  .orgs-shell-main-workspace .orgs-page { padding: 12px; }
-  .orgs-shell-main-workspace .orgs-module-content { padding: 14px; }
+  .orgs-shell-main-workspace .orgs-workspace-topline { padding: 8px 12px; }
+  .orgs-shell-main-workspace .orgs-workspace-heading { margin-right: 12px; margin-left: 12px; }
+  .orgs-shell-main-workspace .orgs-module-content { padding: 8px; }
+  .orgs-shell-main-workspace .orgs-module-panel[data-module="employees"] { padding: 12px; }
+  .orgs-shell-main-workspace .orgs-employee-table th,
+  .orgs-shell-main-workspace .orgs-employee-table td { padding: 9px 7px; font-size: 11px; }
   .orgs-shell-main-workspace .orgs-current-org { align-self: flex-start; }
 }
