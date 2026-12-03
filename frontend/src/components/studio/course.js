@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./course.css";
 import Edit, { courseStats } from "./Edit";   // new PowerPoint-style editor (edit.js + edit.css)
@@ -693,6 +693,16 @@ function WizArt() {
 
 function CreateCourse({ onCancel, onSave }) {
   const [step, setStep] = useState(1);
+  const wizRef = useRef(null);
+  // every time the step changes (Continue / Previous) start the new step from its top,
+  // otherwise the page keeps the old scroll position (bottom / middle) and Previous looks like it opened the wrong part
+  useEffect(() => {
+    const el = wizRef.current; if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    let n = el.parentElement;
+    while (n) { if (n.scrollTop > 0) n.scrollTop = 0; n = n.parentElement; }
+    window.scrollTo(0, 0);
+  }, [step]);
   const [over, setOver] = useState(false);
   const DEFAULT_CATS = ["Product knowledge", "Compliance", "Onboarding", "Security awareness"];
   const [cats, setCats] = useState(() => {
@@ -755,7 +765,7 @@ function CreateCourse({ onCancel, onSave }) {
   ];
   const head = heads[step - 1];
   return (
-    <div className="wizard">
+    <div className="wizard" ref={wizRef}>
       <div className="wz-hero">
         <div className="wz-hero-text">
           <button className="link-back" onClick={onCancel}><Icon d={I.back} size={13} /> Back</button>
