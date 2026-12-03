@@ -548,9 +548,11 @@ export default function TemplatesPage({ onEditorOpenChange = NOOP, onPreview = N
 
   /* Use Template: start a NEW course from this exact template and open it in the editor (no pop-up) */
   const startFromTemplate = (template) => {
-    const slide = buildSlide(template, template.baseCategory || template.category, `template-slide-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+    /* ownBrand:false => this slide follows the COURSE branding, so every slide added later in the editor gets the same look */
+    const slide = { ...buildSlide(template, template.baseCategory || template.category, `template-slide-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`), ownBrand: false };
+    const brand = { ...BRAND0, bg: slide.bg, fg: slide.fg };
     const course = { id: Date.now(), title: "Untitled course", status: "Draft", slides: 1, edited: "just now" };
-    try { localStorage.setItem(editKey(course), JSON.stringify({ v: 2, slides: [slide], brand: BRAND0 })); } catch { /* the editor falls back to its starter slides */ }
+    try { localStorage.setItem(editKey(course), JSON.stringify({ v: 2, slides: [slide], brand })); } catch { /* the editor falls back to its starter slides */ }
     const updated = [course, ...courses];
     setCourses(updated);
     try { localStorage.setItem(COURSE_STORAGE_KEY, JSON.stringify(updated)); } catch { /* keep the new course for this session */ }

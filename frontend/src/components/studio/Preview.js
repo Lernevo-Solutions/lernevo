@@ -87,6 +87,8 @@ const isRight = (s, a) => {
 };
 const passMark = (slides) => { const c = slides.find((x) => x.layout === "config"); return (c && c.cfg && c.cfg.pass) || 70; };
 const withBrand = (list, brand) => list.map((s) => (s.ownBrand ? s : { ...s, bg: brand.bg, fg: brand.fg, font: brand.font, accent: brand.accent || "" }));
+// course duration typed in the editor's Settings tab (saved under its own key so the landing page always shows the latest value)
+const minsOf = (course) => { try { const m = parseInt(localStorage.getItem(`lernevo.min.${course.id}`), 10); if (m >= 1) return m; } catch (e) { /* ignore */ } return course.min || 20; };
 const loadSlides = (course) => {
   const { slides, brand } = loadCourse(course);   // exactly what the editor holds (or would open with)
   return withBrand(slides, brand);
@@ -494,6 +496,11 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
   const iRef = useRef(0); iRef.current = i;
   const timer = useRef(null);
   const blockedRef = useRef(false), liveRef = useRef(null), timeUpRef = useRef(null);
+  const waitRef = useRef(0), clearedRef = useRef(new Set()), limitUpRef = useRef(null), answersRef = useRef({}), noteT = useRef(null);
+  const [note, setNote] = useState("");
+  const [dwait, setDwait] = useState({ id: null, left: 0 });   // "Next button delay" countdown
+  const [lim, setLim] = useState({ id: null, left: 0 });       // "Slide duration" countdown
+  const say = (m) => { setNote(m); clearTimeout(noteT.current); noteT.current = setTimeout(() => setNote(""), 2400); };
   const [timedOut, setTimedOut] = useState({});
   const [tick, setTick] = useState({ id: null, left: 0 });
   const overrideRef = useRef(null);                // the learner's own speed (null = follow the author)
@@ -512,19 +519,36 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
     clearTimeout(timer.current);
     const t = Math.max(0, Math.min(total - 1, n));
     if (t === iRef.current) return;
-    if (t > iRef.current && blockedRef.current) return;   // a required question must be answered first
+    if (t > iRef.current) {
+      if (blockedRef.current) { say("Answer this question to continue"); return; }   // a required question must be answered first
+      if (waitRef.current > 0) { say(`Next unlocks in ${Math.ceil(waitRef.current)}s`); return; }   // Next button delay from the editor
+      for (let k = iRef.current + 1; k < t; k++) if (slides[k].mandatory && !clearedRef.current.has(slides[k].id)) { say("Finish the required slide first"); return; }   // mandatory slides cannot be skipped
+      clearedRef.current.add(slides[iRef.current].id);   // this slide is done, so no delay when the learner comes back to it
+    }
     setDir(t > iRef.current ? 1 : -1); setI(t);
-  }, [total]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [total, slides]);
+
+  // move on by itself (voice-guided mode, timers) but never before the Next delay has finished
+  const advance = useCallback((ms, onlyAuto) => {
+    clearTimeout(timer.current);
+    const step = () => {
+      if (onlyAuto && !autoRef.current) return;
+      if (waitRef.current > 0) { timer.current = setTimeout(step, 300); return; }
+      goTo(iRef.current + 1);
+    };
+    timer.current = setTimeout(step, ms);
+  }, [goTo]);
 
   const narrate = useCallback((slide) => {
     nar.play(slide, {
       onEnd: () => {
         if (!autoRef.current || QUIZ.includes(slide.layout) || slide.layout === "thanks") return;
-        timer.current = setTimeout(() => { if (autoRef.current) goTo(iRef.current + 1); }, 1400);
+        advance(1400, true);
       },
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goTo, nar.play]);
+  }, [goTo, advance, nar.play]);
 
   /* new slide: stop old voice, start the new one when Autoplay is on */
   useEffect(() => {
@@ -553,7 +577,7 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
     setAnswers((a) => ({ ...a, [s.id]: k }));
     if (autoRef.current) {
       const ok = isRight(s, k);
-      nar.play(s, { text: `${ok ? "Correct." : "Not quite."} ${s.explain || ""}`, onEnd: () => { timer.current = setTimeout(() => goTo(iRef.current + 1), 1200); } });
+      nar.play(s, { text: `${ok ? "Correct." : "Not quite."} ${s.explain || ""}`, onEnd: () => { advance(1200); } });
     }
   };
 
@@ -575,8 +599,27 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
   const cfgS = slides.find((x) => x.layout === "config");
   const showTimer = !cfgS || !cfgS.cfg || cfgS.cfg.showTimer !== false;
   const autoNext = !cfgS || !cfgS.cfg || cfgS.cfg.autoNext !== false;
-  const blocked = !!s.must && QUIZ.includes(s.layout) && !answered;
+  const blocked = (!!s.must || !!s.mandatory) && QUIZ.includes(s.layout) && !answered;
   blockedRef.current = blocked;
+  answersRef.current = answers;
+
+  /* ---- Next button delay: Next stays locked until the wait set in the editor has passed ---- */
+  useEffect(() => {
+    const d = s.delay || 0;
+    if (!(d > 0) || clearedRef.current.has(s.id)) return undefined;
+    const t0 = Date.now(), id = s.id;
+    setDwait({ id, left: d });
+    const iv = setInterval(() => {
+      const l = Math.max(0, d - (Date.now() - t0) / 1000);
+      if (l <= 0) { clearInterval(iv); clearedRef.current.add(id); setDwait({ id, left: 0 }); } else setDwait({ id, left: l });
+    }, 200);
+    return () => clearInterval(iv);
+  }, [s.id, s.delay]);
+  const waitLeft = (s.delay || 0) > 0 && !clearedRef.current.has(s.id) ? (dwait.id === s.id ? dwait.left : s.delay) : 0;
+  const waiting = waitLeft > 0;
+  waitRef.current = waitLeft;
+  const locked = blocked || waiting;
+  const showNav = s.nav !== false;
   timeUpRef.current = () => {
     const sl = slides[iRef.current];
     if (!sl || !QUIZ.includes(sl.layout)) return;
@@ -587,8 +630,8 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
     setTimedOut((t) => ({ ...t, [sl.id]: how }));
     setAnswers((a) => (a[sl.id] != null ? a : { ...a, [sl.id]: ans }));
     clearTimeout(timer.current);
-    if (autoRef.current) nar.play(sl, { text: `Time's up. ${sl.explain || ""}`, onEnd: () => { timer.current = setTimeout(() => goTo(iRef.current + 1), 1200); } });
-    else { nar.stop(); if (autoNext) timer.current = setTimeout(() => goTo(iRef.current + 1), 2400); }
+    if (autoRef.current) nar.play(sl, { text: `Time's up. ${sl.explain || ""}`, onEnd: () => { advance(1200); } });
+    else { nar.stop(); if (autoNext) advance(2400); }
   };
   useEffect(() => {
     if (!qt || answered) return undefined;
@@ -603,6 +646,28 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.id, qt, answered]);
   const leftNow = tick.id === s.id ? tick.left : qt;
+
+  /* ---- Slide duration: the slide moves on by itself when the limit is reached ---- */
+  limitUpRef.current = () => {
+    const sl = slides[iRef.current];
+    if (!sl) return;
+    if (QUIZ.includes(sl.layout) && answersRef.current[sl.id] == null) { timeUpRef.current && timeUpRef.current(); if (!autoNext && !autoRef.current) advance(2400); }
+    else advance(0);
+  };
+  useEffect(() => {
+    const d = s.duration || 0;
+    if (!(d > 0) || i >= total - 1) return undefined;
+    const t0 = Date.now(), id = s.id;
+    setLim({ id, left: d });
+    const iv = setInterval(() => {
+      const l = Math.max(0, d - (Date.now() - t0) / 1000);
+      setLim({ id, left: l });
+      if (l <= 0) { clearInterval(iv); limitUpRef.current && limitUpRef.current(); }
+    }, 250);
+    return () => clearInterval(iv);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.id, s.duration]);
+  const limLeft = lim.id === s.id ? lim.left : s.duration;
 
   useEffect(() => {
     const h = (e) => {
@@ -634,6 +699,8 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
         </div>
       </header>
 
+      {s.duration > 0 && i < total - 1 && limLeft > 0 && <div role="timer" style={{ position: "fixed", top: 74, right: 18, zIndex: 20, display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 99, background: "#0f172acc", color: "#fff", fontSize: 12.5, fontWeight: 700 }}><Ic n="clock" size={13} /> {fmtT(Math.ceil(limLeft))} left on this slide</div>}
+      {note && <div role="status" style={{ position: "fixed", left: "50%", bottom: 104, transform: "translateX(-50%)", zIndex: 30, padding: "9px 18px", borderRadius: 99, background: "#0f172a", color: "#fff", fontSize: 13.5, fontWeight: 600, boxShadow: "0 10px 30px #0004" }}>{note}</div>}
       <main className="pv-stage-wrap">
         <div className="pv-stage">
           <div key={s.id} className={`pv-slide-in ${dir > 0 ? "fwd" : "back"}`}>
@@ -643,7 +710,7 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
       </main>
 
       <footer className="pv-bar">
-        <button className="pv-nav" disabled={i === 0} onClick={() => goTo(i - 1)}><Ic n="back" size={15} /> <span>Back</span></button>
+        <button className="pv-nav" style={showNav ? undefined : { visibility: "hidden" }} disabled={i === 0 || !showNav} onClick={() => goTo(i - 1)}><Ic n="back" size={15} /> <span>Back</span></button>
 
         <div className={`pv-voice${playing ? " on" : ""}`}>
           <div className="pv-ring" style={{ "--p": Math.round(nar.prog * 100) }}>
@@ -665,8 +732,8 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
         </div>
 
         {i === total - 1
-          ? <button className="pv-nav primary" onClick={finish}><span>Finish</span> <Ic n="check" size={15} /></button>
-          : <button className="pv-nav primary" disabled={blocked} title={blocked ? "Answer this question to continue" : undefined} onClick={() => goTo(i + 1)}><span>{blocked ? "Answer to continue" : "Next"}</span> <Ic n="next" size={15} /></button>}
+          ? <button className="pv-nav primary" disabled={locked} onClick={finish}><span>Finish</span> <Ic n="check" size={15} /></button>
+          : <button className="pv-nav primary" style={showNav ? undefined : { visibility: "hidden" }} disabled={locked || !showNav} title={blocked ? "Answer this question to continue" : waiting ? "Next unlocks when the timer ends" : undefined} onClick={() => goTo(i + 1)}><span>{blocked ? "Answer to continue" : waiting ? `Next in ${Math.ceil(waitLeft)}s` : "Next"}</span> <Ic n={waiting ? "lock" : "next"} size={15} /></button>}
         <div className="pv-bar-prog"><i style={{ width: `${pct}%` }} /></div>
       </footer>
     </div>
@@ -737,7 +804,7 @@ function Landing({ course, slides, onStart, onExit }) {
           <p className="pl-desc">{course.desc}</p>
 
           <div className="pl-stats">
-            <div><Ic n="clock" size={17} /><b>{course.min || 20}</b><small>minutes</small></div>
+            <div><Ic n="clock" size={17} /><b>{minsOf(course)}</b><small>minutes</small></div>
             <div><Ic n="layers" size={17} /><b>{slides.length}</b><small>slides</small></div>
             <div><Ic n="quiz" size={17} /><b>{quizzes}</b><small>questions</small></div>
             <div><Ic n="award" size={17} /><b>{passMark(slides)}%</b><small>to pass</small></div>

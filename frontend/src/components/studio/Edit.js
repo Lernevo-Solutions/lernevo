@@ -1619,7 +1619,7 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
 
               <h4>Course duration</h4>
               <label className="pe-lab sm" htmlFor="pe-cmin">Estimated time to finish the whole course (minutes)</label>
-              <input id="pe-cmin" className="pe-in" type="number" min="1" max="600" value={courseMin} onChange={(e) => { setCourseMin(e.target.value); const m = parseInt(e.target.value, 10); if (m >= 1 && m <= 600 && onDuration) onDuration(m); }} onBlur={() => { const m = Math.max(1, Math.min(600, parseInt(courseMin, 10) || course.min || 20)); setCourseMin(String(m)); if (onDuration) onDuration(m); }} />
+              <input id="pe-cmin" className="pe-in" type="number" min="1" max="600" value={courseMin} onChange={(e) => { setCourseMin(e.target.value); const m = parseInt(e.target.value, 10); if (m >= 1 && m <= 600) { try { localStorage.setItem(`lernevo.min.${course.id}`, String(m)); } catch (x) { /* ignore */ } if (onDuration) onDuration(m); } }} onBlur={() => { const m = Math.max(1, Math.min(600, parseInt(courseMin, 10) || course.min || 20)); setCourseMin(String(m)); try { localStorage.setItem(`lernevo.min.${course.id}`, String(m)); } catch (x) { /* ignore */ } if (onDuration) onDuration(m); }} />
               <small className="pe-hint">Same as the duration set in Create content. It applies to the whole course, not just this slide.</small>
 
               <h4>Next button delay</h4>
