@@ -29,11 +29,11 @@ const courseData = [
 ];
 
 const quickActions = [
-  { id: "studio", label: "Create New Course", detail: "Start with a blank canvas", icon: Plus },
+  { id: "studio", label: "Create New Content", detail: "Start with a blank canvas", icon: Plus },
   { id: "templates", label: "Browse Templates", detail: "Explore ready-made layouts", icon: LayoutGrid },
   { id: "questions", label: "Question Bank", detail: "Build engaging assessments", icon: FileQuestion },
   { id: "branding", label: "Global Branding", detail: "Manage your brand kit", icon: Palette },
-  { id: "export", label: "Export Course", detail: "Publish or download a course", icon: Download },
+  { id: "export", label: "Export Content", detail: "Publish or download content", icon: Download },
   { id: "help", label: "Help & Docs", detail: "Find answers and guidance", icon: BookOpen },
 ];
 
@@ -41,7 +41,7 @@ const highlights = [
   { title: "Multiple Question Types", text: "MCQ, Multiple Answer, Short Answer, Drag & Drop, Matching", icon: FileQuestion },
   { title: "Smart Assessments", text: "Attempts, Partial Scoring, Shuffle & Random Questions", icon: Shuffle },
   { title: "Rich Media Learning", text: "Text, Images, Voice-over, Video & Streaming", icon: Play },
-  { title: "Track Progress", text: "Slide Progress, Course Completion & Results", icon: ChartNoAxesColumnIncreasing },
+  { title: "Track Progress", text: "Slide Progress, Content Completion & Results", icon: ChartNoAxesColumnIncreasing },
 ];
 
 function HeroIllustration() {
@@ -66,7 +66,7 @@ function HeroIllustration() {
 function Dashboard({ onNavigate }) {
   const stats = useMemo(
     () => [
-      { title: "Total Courses", value: courseData.length, icon: Layers, tone: "blue" },
+      { title: "Total Content", value: courseData.length, icon: Layers, tone: "blue" },
       { title: "Drafts", value: courseData.filter((c) => c.status === "draft").length, icon: SquarePen, tone: "orange" },
       { title: "Published", value: courseData.filter((c) => c.status === "published").length, icon: CircleCheck, tone: "green" },
       { title: "Total Slides", value: courseData.reduce((sum, c) => sum + c.slides, 0), icon: Layers, tone: "purple" },
@@ -84,12 +84,12 @@ function Dashboard({ onNavigate }) {
           <h1>
             Create Engaging
             <br />
-            <span>Learning Courses</span>
+            <span>Learning Content</span>
           </h1>
-          <p>Design, assess and publish interactive training courses for your organization.</p>
+          <p>Design, assess and publish interactive content for your organization.</p>
           <div className="hero-buttons">
             <button className="button-primary" onClick={() => onNavigate("studio")}>
-              <Plus size={17} /> Create New Course
+              <Plus size={17} /> Create New Content
             </button>
             <button className="button-secondary" onClick={() => onNavigate("templates")}>
               Browse Templates <ArrowUpRight size={15} />

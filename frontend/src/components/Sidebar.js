@@ -65,7 +65,7 @@ export const ROUTE_MAP = {
   "HR Reports": "/hrreport",
   "Settings": "/settings",
   // Content Studio section (change these paths to match your router)
-  Home: "/homestudio",
+  "overview": "/homestudio",
   "Courses": "/courses",
   "Content Creation": "/courses",   // Content Studio > Content Creation opens the course.js page
   Templates: "/templatesstudio",
@@ -112,7 +112,7 @@ export const NAV_SECTIONS = [
   {
     label: "Content Studio",
     items: [
-      { icon: Home, label: "Home" },
+      { icon: Home, label: "overview" },
       { icon: FilePlus, label: "Content Creation" },
       { icon: LayoutTemplate, label: "Templates" },
       { icon: ListChecks, label: "Question Bank" },
