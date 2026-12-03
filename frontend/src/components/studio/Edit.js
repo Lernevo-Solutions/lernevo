@@ -987,7 +987,9 @@ const courseStats = (course) => {
 };
 
 /* ---------- editor ---------- */
-export default function Edit({ course, onBack, onPreview, startSlideId }) {
+export default function Edit({ course, onBack, onPreview, onDuration, startSlideId }) {
+  // course duration (minutes) typed in Create content: shown in Settings and kept in sync with the course card
+  const [courseMin, setCourseMin] = useState(String(course.min || 20));
   const KEY = `lernevo.edit.${course.id}`;
   const [init] = useState(() => load(KEY, course));
   const [hist, setHist] = useState({ past: [], present: init.slides, future: [] });
@@ -1061,8 +1063,9 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
       if (!("speechSynthesis" in window)) return flash("This browser can't read aloud");
       const u = new SpeechSynthesisUtterance(slideText(cur));
       u.lang = vc.lang; u.rate = vc.rate;
-      const m = voices.find((v) => v.lang === vc.lang) || voices.find((v) => v.lang.toLowerCase().startsWith(vc.lang.slice(0, 2)));
-      if (m) u.voice = m;
+      const nl = (v) => String(v.lang || "").toLowerCase().replace("_", "-");
+      const m = voices.find((v) => nl(v) === vc.lang.toLowerCase()) || voices.find((v) => nl(v).startsWith(vc.lang.slice(0, 2).toLowerCase())) || voices.find((v) => v.default) || voices[0];
+      if (m) { u.voice = m; u.lang = m.lang; }
       u.onend = u.onerror = () => setPlaying(false);
       window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); setPlaying(true);
     } else if (vc.mode === "audio") {
@@ -1613,6 +1616,11 @@ export default function Edit({ course, onBack, onPreview, startSlideId }) {
                   <em className={`c3${cur.mandatory ? " on" : ""}`}>{cur.mandatory ? "Mandatory" : "Optional"}</em>
                 </div>
               </div>
+
+              <h4>Course duration</h4>
+              <label className="pe-lab sm" htmlFor="pe-cmin">Estimated time to finish the whole course (minutes)</label>
+              <input id="pe-cmin" className="pe-in" type="number" min="1" max="600" value={courseMin} onChange={(e) => { setCourseMin(e.target.value); const m = parseInt(e.target.value, 10); if (m >= 1 && m <= 600 && onDuration) onDuration(m); }} onBlur={() => { const m = Math.max(1, Math.min(600, parseInt(courseMin, 10) || course.min || 20)); setCourseMin(String(m)); if (onDuration) onDuration(m); }} />
+              <small className="pe-hint">Same as the duration set in Create content. It applies to the whole course, not just this slide.</small>
 
               <h4>Next button delay</h4>
               <DelayPicker value={cur.delay} onChange={(v) => upd({ delay: v })} duration={cur.duration} />

@@ -93,11 +93,23 @@ const loadSlides = (course) => {
 };
 
 /* ---------- narrator: browser voice OR recorded audio ---------- */
+// pick the best installed voice: exact language, then any English, then the system default, then whatever exists
+const pickVoice = (list, lang) => {
+  const l = String(lang || "en-IN").toLowerCase().replace("_", "-"), p = l.slice(0, 2);
+  const norm = (v) => String(v.lang || "").toLowerCase().replace("_", "-");   // Android Chrome reports en_IN
+  return list.find((v) => norm(v) === l) || list.find((v) => norm(v).startsWith(p)) || list.find((v) => v.default) || list[0] || null;
+};
+const MSG_NOSUPPORT = "This browser can't read aloud. Please open the course in Chrome, Edge or Safari (not inside WhatsApp / Instagram).";
+const MSG_BLOCKED = "The browser blocked the voice. Tap the speaker button once to start it.";
+const MSG_FAILED = "No sound came out. Check your volume and that a text-to-speech voice is installed on this device, or try Chrome / Edge.";
+
 function useNarrator(rateRef, overrideRef) {
   const [state, setState] = useState("idle");        // idle | playing | paused
   const [sents, setSents] = useState([]);
   const [si, setSi] = useState(-1);
   const [prog, setProg] = useState(0);
+  const [err, setErr] = useState("");
+  const wd = useRef(null);
   const run = useRef(0), job = useRef(null), audio = useRef(null), keep = useRef(null), voices = useRef([]);
 
   useEffect(() => {
@@ -109,14 +121,14 @@ function useNarrator(rateRef, overrideRef) {
   }, []);
 
   const hardStop = useCallback(() => {
-    run.current++;
+    run.current++; clearTimeout(wd.current);
     try { window.speechSynthesis?.cancel(); } catch (e) { /* ignore */ }
     if (audio.current) { audio.current.pause(); try { URL.revokeObjectURL(audio.current.src); } catch (e) { /* ignore */ } audio.current = null; }
   }, []);
 
   const stop = useCallback(() => {
     hardStop(); job.current = null;
-    setState("idle"); setSi(-1); setProg(0); setSents([]);
+    setState("idle"); setSi(-1); setProg(0); setSents([]); setErr("");
   }, [hardStop]);
 
   const speakFrom = useCallback((idx) => {
@@ -132,12 +144,31 @@ function useNarrator(rateRef, overrideRef) {
       }
       j.idx = i; setSi(i); setProg(i / j.sents.length);
       const u = new SpeechSynthesisUtterance(j.sents[i]);
-      u.lang = j.lang; u.rate = rateRef.current;
-      const m = voices.current.find((v) => v.lang === j.lang) || voices.current.find((v) => v.lang.toLowerCase().startsWith(j.lang.slice(0, 2).toLowerCase()));
-      if (m) u.voice = m;
-      u.onend = () => next(i + 1);
-      u.onerror = (e) => { if (token !== run.current) return; if (e.error === "canceled" || e.error === "interrupted") return; setState("idle"); };
+      u.rate = rateRef.current;
+      if (!j.noVoice) {                       // 2nd attempt leaves voice + lang unset so the system default speaks
+        const m = pickVoice(voices.current, j.lang);
+        if (m) { u.voice = m; u.lang = m.lang; } else u.lang = j.lang;
+      }
+      let started = false;
+      u.onstart = () => { started = true; clearTimeout(wd.current); setErr(""); };
+      u.onend = () => { clearTimeout(wd.current); next(i + 1); };
+      u.onerror = (e) => {
+        if (token !== run.current) return;
+        if (e.error === "canceled" || e.error === "interrupted") return;
+        clearTimeout(wd.current);
+        if (e.error !== "not-allowed" && !j.noVoice) { j.noVoice = true; speakFrom(i); return; }   // retry once with the default voice
+        run.current++; try { window.speechSynthesis.cancel(); } catch (x) { /* ignore */ }
+        setErr(e.error === "not-allowed" ? MSG_BLOCKED : MSG_FAILED); setState("idle"); setSi(-1);
+      };
       keep.current = u;                       // stops Chrome from garbage-collecting the utterance
+      clearTimeout(wd.current);
+      // some devices accept speak() but never start (no voice installed): detect it instead of staying silent
+      wd.current = setTimeout(() => {
+        if (token !== run.current || started) return;
+        if (!j.noVoice) { j.noVoice = true; speakFrom(i); return; }
+        run.current++; try { window.speechSynthesis.cancel(); } catch (x) { /* ignore */ }
+        setErr(MSG_FAILED); setState("idle"); setSi(-1);
+      }, 5000);
       window.speechSynthesis.speak(u);
     };
     setState("playing");
@@ -146,7 +177,7 @@ function useNarrator(rateRef, overrideRef) {
 
   /* slide = { id, voice }  ·  opts = { text, onEnd } */
   const play = useCallback(async (slide, opts = {}) => {
-    hardStop();
+    hardStop(); setErr("");
     const token = run.current;
     const vc = { ...DEFAULT_VOICE, ...(slide.voice || {}) };
     rateRef.current = (overrideRef && overrideRef.current) || speedOf(slide);   // learner choice, else the speed the author set in the editor
@@ -161,11 +192,17 @@ function useNarrator(rateRef, overrideRef) {
         a.onended = () => { setState("idle"); setProg(1); const cb = opts.onEnd; job.current = null; audio.current = null; if (cb) cb(); };
         audio.current = a; job.current = { kind: "audio", onEnd: opts.onEnd };
         setSents([]); setSi(-1); setProg(0);
-        a.play().then(() => setState("playing")).catch(() => setState("idle"));
+        a.play().then(() => setState("playing")).catch(() => { setState("idle"); setErr(MSG_BLOCKED); });
         return;
       }
     }
-    if (!("speechSynthesis" in window)) return;
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") { setErr(MSG_NOSUPPORT); return; }
+    // voices load late on many browsers: wait briefly instead of speaking with none
+    if (!window.speechSynthesis.getVoices().length) {
+      await new Promise((res) => { let n = 0; const t = setInterval(() => { if (window.speechSynthesis.getVoices().length || ++n > 15) { clearInterval(t); res(); } }, 150); });
+      if (token !== run.current) return;
+    }
+    voices.current = window.speechSynthesis.getVoices();
     const list = splitSentences(opts.text || slideText(slide));
     job.current = { kind: "tts", sents: list, lang: vc.lang || "en-IN", idx: 0, onEnd: opts.onEnd };
     setSents(list); setSi(0); setProg(0);
@@ -198,7 +235,7 @@ function useNarrator(rateRef, overrideRef) {
   };
 
   useEffect(() => stop, [stop]);
-  return { state, sents, si, prog, play, pause, resume, stop, applyRate, seek };
+  return { state, sents, si, prog, err, play, pause, resume, stop, applyRate, seek };
 }
 
 /* ---------- little helpers ---------- */
@@ -580,7 +617,7 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
 
   const fullscreen = () => { const el = root.current; if (!document.fullscreenElement) el?.requestFullscreen?.(); else document.exitFullscreen?.(); };
   const playing = nar.state === "playing";
-  const caption = nar.sents.length && nar.si >= 0 ? nar.sents[nar.si] : playing ? "Playing the recorded voice…" : nar.state === "paused" ? "Paused" : "Tap the speaker to listen to this slide";
+  const caption = nar.err ? nar.err : nar.sents.length && nar.si >= 0 ? nar.sents[nar.si] : playing ? "Playing the recorded voice…" : nar.state === "paused" ? "Paused" : "Tap the speaker to listen to this slide";
   const vlabel = !s.voice || s.voice.mode === "none" ? "Read aloud" : s.voice.mode === "audio" ? "Recorded voice" : "Read aloud";
 
   return (
@@ -712,7 +749,7 @@ function Landing({ course, slides, onStart, onExit }) {
             </button>
             <div className="pl-vtxt">
               <b>{talking ? "Reading the intro…" : "Listen to the intro"}</b>
-              <small>{voiced ? `${voiced} of ${slides.length} slides have a voice` : "Every slide can be read aloud"}</small>
+              <small>{nar.err ? nar.err : voiced ? `${voiced} of ${slides.length} slides have a voice` : "Every slide can be read aloud"}</small>
             </div>
             <Wave on={talking} n={16} />
           </div>

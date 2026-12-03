@@ -3,12 +3,15 @@ import { createPortal } from "react-dom";
 import Edit, { SlideView, norm, BRAND0 } from "./Edit";
 import Preview from "./Preview";
 import {
-  ArrowRight, Check, Eye, Image,
-  Layers3, LayoutTemplate, Play, Search, Sparkles, X,
+  ArrowRight, BarChart3, Check, CircleDot, CheckSquare, ClipboardList, Columns, Eye, FileText, Heart, Image, Info,
+  Layers3, LayoutTemplate, ListChecks, Map, Pencil, Play, Plus, RotateCcw, Search, Shuffle, Sparkles, Target,
+  ToggleLeft, Trash2, Trophy, Type, User, X, Wand2,
 } from "lucide-react";
 import "./TemplatesPage.css";
 
-const categories = ["Introduction", "Content", "Questions", "Result", "Conclusion"];
+const MY_CATEGORY = "My Templates";
+const categories = ["Introduction", "Content", "Questions", "Result", "Conclusion", MY_CATEGORY];
+const CUSTOM_STORAGE_KEY = "content-studio-custom-templates";
 const fallbackCourses = [
   { id: 1, status: "Published", title: "Data Protection Essentials", slides: 16 },
   { id: 2, status: "Draft", title: "Product Knowledge: The Lernevo Pulse Suite", slides: 14 },
@@ -24,6 +27,15 @@ function loadTemplateCourses() {
     return Array.isArray(stored) && stored.length ? stored : fallbackCourses;
   } catch {
     return fallbackCourses;
+  }
+}
+
+function loadCustomTemplates() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(CUSTOM_STORAGE_KEY));
+    return Array.isArray(stored) ? stored : [];
+  } catch {
+    return [];
   }
 }
 
@@ -153,15 +165,48 @@ const TEMPLATE_MORE = {
   summary: [{ title: "Before you go", body: "Three things worth remembering:", items: ["Start small", "Keep practising", "Ask for help early"] }, { title: "Your next steps", body: "Turn what you learned into action:", items: ["Pick one idea to use today", "Tell a colleague what you learned", "Review again in a week"] }],
 };
 
+/* A layout with NO sample content: only neutral placeholders named after the layout, so every layout looks different and nothing is someone else's words. */
+const SKELETON_TITLES = {
+  welcome: "Welcome title", overview: "Overview title", objectives: "Objectives title", profile: "Facilitator name", info: "Course details title",
+  text: "Slide title", image: "Image slide title", video: "Video title", points: "Key points title", columns: "Comparison title", pdf: "Resource title",
+  single: "Single choice", multiple: "Multiple answer", truefalse: "True or false", matching: "Matching", short: "Short answer",
+  passed: "Passed title", failed: "Failed title", score: "Score summary title", thanks: "Thank you title", summary: "Summary title",
+};
+const SKELETON_TEXT = {
+  welcome: "Welcome message", overview: "Course overview", objectives: "Learning objectives", profile: "About the facilitator", info: "Course information",
+  text: "Your text goes here", image: "Image description", video: "Video description", points: "Key points summary", columns: "Comparison summary", pdf: "Resource description",
+  thanks: "Closing message", summary: "Course summary",
+};
+const SKELETON_ITEM = { profile: "Detail", info: "Info", image: "Caption", pdf: "Resource note", overview: "Topic", summary: "Takeaway" };
+const SKELETON_RESULT = { passed: "Pass message goes here", failed: "Try-again message goes here", score: "Score summary goes here" };
+
+function skeletonSlide(layoutType) {
+  const base = TEMPLATE_SLIDES[layoutType];
+  const out = { ...base, title: SKELETON_TITLES[layoutType] || "Your title here" };
+  if (base.body !== undefined) out.body = SKELETON_TEXT[layoutType] || "Your text goes here";
+  if (base.items) out.items = base.items.map((_, i) => `${SKELETON_ITEM[layoutType] || "Item"} ${i + 1}`);
+  if (base.points) out.points = base.points.map((_, i) => [`Heading ${i + 1}`, "short detail"]);
+  if (base.cols) out.cols = base.cols.map((_, i) => [`Column ${i + 1}`, "Your text goes here"]);
+  if (base.q !== undefined) out.q = layoutType === "matching" ? "Matching question goes here" : layoutType === "truefalse" ? "Statement goes here" : layoutType === "short" ? "Short answer question goes here" : "Question goes here";
+  if (base.options) out.options = base.options.map((_, i) => (base.layout === "tf" ? ["True", "False"][i] : `${layoutType === "matching" ? "Match" : "Option"} ${String.fromCharCode(65 + i)}`));
+  if (base.explain !== undefined) out.explain = "";
+  if (base.accepted !== undefined) out.accepted = "answer";
+  if (base.passMsg !== undefined) out.passMsg = SKELETON_RESULT[layoutType] || "Message goes here";
+  if (base.failMsg !== undefined) out.failMsg = layoutType === "failed" ? SKELETON_RESULT.failed : "Try-again message goes here";
+  return out;
+}
+
 /* a full Edit.js slide for a template (norm() fills in every other field) */
 function buildSlide(template, section, id, part = 0) {
-  const [bg, fg] = LIGHT_THEMES[template.layoutType] || ["#ffffff", "#0f172a"];
+  const custom = template.custom ? template : null;
+  const [bg, fg] = custom ? [custom.theme.bg, custom.theme.fg] : (LIGHT_THEMES[template.layoutType] || ["#ffffff", "#0f172a"]);
   return norm({
-    ...TEMPLATE_SLIDES[template.layoutType],
-    ...(part > 0 ? TEMPLATE_MORE[template.layoutType][part - 1] : {}),
+    ...(custom ? skeletonSlide(template.layoutType) : TEMPLATE_SLIDES[template.layoutType]),
+    ...(part > 0 && !custom ? TEMPLATE_MORE[template.layoutType][part - 1] : {}),
+    ...(custom ? custom.overrides : {}),
     ...(id ? { id } : {}),
     templateId: template.id,
-    sec: section || template.category,
+    sec: section || template.baseCategory || template.category,
     bg, fg, ownBrand: true,
   });
 }
@@ -184,6 +229,245 @@ function FitSlide({ template, section, part = 0, title = "Your course title" }) 
     <div className="live-slide" ref={box}>
       {width > 0 && <SlideView s={slide} n={1} title={title} edit={false} scale={width / 960} />}
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------
+   Create / edit your own template.
+   The person picks a base layout, writes their own text and picks colours.
+   The result is saved in localStorage and appears under "My Templates".
+------------------------------------------------------------------- */
+const layoutOptions = definitions.map(([name, , layoutType, , , category]) => ({ name, layoutType, category }));
+/* Colour palettes, grouped. Each is [start colour, end colour, text colour]. */
+const PALETTE_GROUPS = [
+  { group: "Soft & light", items: [
+    { name: "Lavender", c1: "#e8f0ff", c2: "#f3eaff", fg: "#1e1b4b" },
+    { name: "Ocean", c1: "#e0fbff", c2: "#e3eefe", fg: "#0c4a6e" },
+    { name: "Mint", c1: "#e6f8f1", c2: "#e0f2fe", fg: "#064e3b" },
+    { name: "Peach", c1: "#fff5ed", c2: "#ffe9f1", fg: "#7c2d12" },
+    { name: "Rose", c1: "#fff1f2", c2: "#fff3e6", fg: "#881337" },
+    { name: "Lemon", c1: "#fffbe0", c2: "#ffeeb8", fg: "#713f12" },
+    { name: "Lilac", c1: "#f3e8ff", c2: "#dbeafe", fg: "#3b0764" },
+    { name: "Slate", c1: "#f1f5f9", c2: "#e2e8f0", fg: "#0f172a" },
+  ] },
+  { group: "Bold & vivid", items: [
+    { name: "Electric", c1: "#2563eb", c2: "#7c3aed", fg: "#ffffff" },
+    { name: "Sunset", c1: "#ff7a59", c2: "#e0307a", fg: "#ffffff" },
+    { name: "Candy", c1: "#ec4899", c2: "#8b5cf6", fg: "#ffffff" },
+    { name: "Lagoon", c1: "#06b6d4", c2: "#2563eb", fg: "#ffffff" },
+    { name: "Emerald", c1: "#10b981", c2: "#0284c7", fg: "#ffffff" },
+    { name: "Tangerine", c1: "#f59e0b", c2: "#ef4444", fg: "#ffffff" },
+    { name: "Berry", c1: "#be185d", c2: "#6d28d9", fg: "#ffffff" },
+    { name: "Lime", c1: "#84cc16", c2: "#14b8a6", fg: "#052e16" },
+  ] },
+  { group: "Deep & dark", items: [
+    { name: "Midnight", c1: "#1e1b4b", c2: "#312e81", fg: "#ffffff" },
+    { name: "Aurora", c1: "#0f172a", c2: "#0f766e", fg: "#ecfeff" },
+    { name: "Plum", c1: "#2e1065", c2: "#9d174d", fg: "#fdf4ff" },
+    { name: "Ink blue", c1: "#0b1b3b", c2: "#1d4ed8", fg: "#eff6ff" },
+    { name: "Forest", c1: "#052e16", c2: "#166534", fg: "#f0fdf4" },
+    { name: "Carbon", c1: "#111827", c2: "#374151", fg: "#f9fafb" },
+  ] },
+];
+const ALL_PALETTES = PALETTE_GROUPS.flatMap((item) => item.items);
+
+/* Backdrop = the colour wash. Decoration = a pattern or shape layer on top. Any CSS background works as a slide background. */
+const BACKDROPS = [
+  { id: "smooth", name: "Smooth" },
+  { id: "aurora", name: "Aurora" },
+  { id: "spotlight", name: "Spotlight" },
+];
+const DECORATIONS = [
+  { id: "none", name: "None" }, { id: "dots", name: "Dots" }, { id: "grid", name: "Grid" }, { id: "stripes", name: "Stripes" },
+  { id: "waves", name: "Waves" }, { id: "stars", name: "Stars" }, { id: "confetti", name: "Confetti" }, { id: "hex", name: "Honeycomb" },
+  { id: "ripples", name: "Ripples" }, { id: "orbs", name: "Orbs" }, { id: "split", name: "Split" }, { id: "arcs", name: "Arcs" },
+];
+const DEFAULT_ANGLE = 135;
+
+/* ready-made looks: colours + backdrop + decoration in one click */
+const LOOKS = [
+  { name: "Neon night", c1: "#1e1b4b", c2: "#4338ca", fg: "#ffffff", style: "aurora", deco: "stars", angle: 135 },
+  { name: "Playground", c1: "#f3e8ff", c2: "#dbeafe", fg: "#3b0764", style: "smooth", deco: "confetti", angle: 150 },
+  { name: "Ocean breeze", c1: "#06b6d4", c2: "#2563eb", fg: "#ffffff", style: "smooth", deco: "waves", angle: 120 },
+  { name: "Sunrise", c1: "#ff7a59", c2: "#e0307a", fg: "#ffffff", style: "aurora", deco: "orbs", angle: 135 },
+  { name: "Boardroom", c1: "#111827", c2: "#374151", fg: "#f9fafb", style: "spotlight", deco: "grid", angle: 160 },
+  { name: "Candy pop", c1: "#ec4899", c2: "#8b5cf6", fg: "#ffffff", style: "smooth", deco: "ripples", angle: 135 },
+  { name: "Forest study", c1: "#052e16", c2: "#166534", fg: "#f0fdf4", style: "aurora", deco: "hex", angle: 135 },
+  { name: "Paper calm", c1: "#fffbe0", c2: "#ffeeb8", fg: "#713f12", style: "smooth", deco: "dots", angle: 160 },
+  { name: "Blueprint", c1: "#0b1b3b", c2: "#1d4ed8", fg: "#eff6ff", style: "smooth", deco: "arcs", angle: 135 },
+];
+
+const svgTile = (svg) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' ${svg}</svg>`)}")`;
+
+function buildDecor(deco, fg) {
+  switch (deco) {
+    case "dots": return `radial-gradient(${fg}30 1.6px,transparent 2px) 0 0/24px 24px`;
+    case "grid": return `linear-gradient(${fg}1c 1px,transparent 1px) 0 0/36px 36px,linear-gradient(90deg,${fg}1c 1px,transparent 1px) 0 0/36px 36px`;
+    case "stripes": return `repeating-linear-gradient(135deg,${fg}14 0 16px,transparent 16px 32px)`;
+    case "waves": return `${svgTile(`width='120' height='28'><path d='M0 14Q30 0 60 14T120 14' fill='none' stroke='${fg}' stroke-opacity='.22' stroke-width='2'/>`)} 0 0/120px 28px`;
+    case "stars": return `${svgTile(`width='110' height='110'><path d='M26 8L30 22L44 26L30 30L26 44L22 30L8 26L22 22Z' fill='${fg}' fill-opacity='.26'/><path d='M82 70L84.5 78.5L93 81L84.5 83.5L82 92L79.5 83.5L71 81L79.5 78.5Z' fill='${fg}' fill-opacity='.2'/><circle cx='86' cy='22' r='2' fill='${fg}' fill-opacity='.3'/><circle cx='18' cy='86' r='1.6' fill='${fg}' fill-opacity='.3'/>`)} 0 0/110px 110px`;
+    case "confetti": return `${svgTile(`width='150' height='150'><circle cx='20' cy='24' r='5' fill='#f43f5e' fill-opacity='.55'/><rect x='88' y='16' width='12' height='5' rx='2' fill='#3b82f6' fill-opacity='.55' transform='rotate(30 94 18)'/><path d='M120 70L128 84L112 84Z' fill='#f59e0b' fill-opacity='.6'/><circle cx='60' cy='92' r='4' fill='#22c55e' fill-opacity='.55'/><rect x='24' y='116' width='12' height='5' rx='2' fill='#a855f7' fill-opacity='.55' transform='rotate(-35 30 118)'/><circle cx='132' cy='128' r='3' fill='#f43f5e' fill-opacity='.5'/><path d='M62 32L68 42L56 42Z' fill='#06b6d4' fill-opacity='.55'/>`)} 0 0/150px 150px`;
+    case "hex": return `${svgTile(`width='56' height='100'><path d='M28 66L0 50L0 16L28 0L56 16L56 50L28 66L28 100' fill='none' stroke='${fg}' stroke-opacity='.16' stroke-width='1.6'/>`)} 0 0/56px 100px`;
+    case "ripples": return `repeating-radial-gradient(circle at 100% 0,${fg}22 0 2px,transparent 2px 30px),repeating-radial-gradient(circle at 0 100%,${fg}18 0 2px,transparent 2px 30px)`;
+    case "orbs": return `radial-gradient(circle at 90% 16%,${fg}22 0 95px,transparent 96px),radial-gradient(circle at 8% 90%,${fg}1a 0 150px,transparent 151px),radial-gradient(circle at 74% 82%,${fg}14 0 46px,transparent 47px)`;
+    case "split": return `linear-gradient(115deg,transparent 0 64%,${fg}16 64% 100%)`;
+    case "arcs": return `radial-gradient(circle at 0 0,transparent 0 150px,${fg}2a 151px 154px,transparent 155px 205px,${fg}1c 206px 209px,transparent 210px),radial-gradient(circle at 100% 100%,transparent 0 150px,${fg}2a 151px 154px,transparent 155px 205px,${fg}1c 206px 209px,transparent 210px)`;
+    default: return "";
+  }
+}
+
+function buildBackdrop({ c1, c2, fg, style = "smooth", deco = "none", angle = DEFAULT_ANGLE }) {
+  const base = `linear-gradient(${angle}deg,${c1},${c2})`;
+  const wash = style === "aurora"
+    ? `radial-gradient(circle at 12% 15%,${c2}d0 0,transparent 46%),radial-gradient(circle at 90% 85%,${c2}b0 0,transparent 50%),radial-gradient(circle at 85% 8%,${c1} 0,transparent 38%),${base}`
+    : style === "spotlight"
+      ? `radial-gradient(ellipse at 50% -5%,${fg}30 0,transparent 62%),radial-gradient(circle at 100% 100%,${fg}18 0,transparent 45%),${base}`
+      : base;
+  const layer = buildDecor(deco, fg);
+  return layer ? `${layer},${wash}` : wash;
+}
+
+const LAYOUT_ICONS = {
+  welcome: Sparkles, overview: Map, objectives: Target, profile: User, info: Info,
+  text: Type, image: Image, video: Play, points: ListChecks, columns: Columns, pdf: FileText,
+  single: CircleDot, multiple: CheckSquare, truefalse: ToggleLeft, matching: Shuffle, short: Pencil,
+  passed: Trophy, failed: RotateCcw, score: BarChart3, thanks: Heart, summary: ClipboardList,
+};
+const GROUPS = ["Introduction", "Content", "Questions", "Result", "Conclusion"];
+
+function baseContent(layoutType) {
+  const base = TEMPLATE_SLIDES[layoutType];
+  const bodyKey = base.q !== undefined ? "q" : base.layout === "result" ? "passMsg" : "body";
+  return { title: base.title || "", body: base[bodyKey] || "", bodyKey };
+}
+
+function CustomTemplateDialog({ initial, onSave, onClose }) {
+  const ref = useRef(null);
+  const [form, setForm] = useState(() => initial ? {
+    name: initial.name, description: initial.description, layoutType: initial.layoutType,
+    title: initial.overrides.title || "", body: initial.overrides[baseContent(initial.layoutType).bodyKey] || "",
+    c1: initial.theme.c1, c2: initial.theme.c2, fg: initial.theme.fg,
+    style: initial.theme.style || "smooth", deco: initial.theme.deco || "none", angle: initial.theme.angle ?? DEFAULT_ANGLE,
+  } : {
+    name: "", description: "", layoutType: "text", title: "", body: "",
+    c1: ALL_PALETTES[0].c1, c2: ALL_PALETTES[0].c2, fg: ALL_PALETTES[0].fg,
+    style: "smooth", deco: "none", angle: DEFAULT_ANGLE,
+  });
+  const [error, setError] = useState("");
+  const set = (patch) => setForm((current) => ({ ...current, ...patch }));
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open && dialog.showModal) dialog.showModal();
+  }, []);
+
+  const bodyKey = baseContent(form.layoutType).bodyKey;
+  const bodyLabel = bodyKey === "q" ? "Question" : bodyKey === "passMsg" ? "Message" : "Description text";
+
+  const changeLayout = (layoutType) => {
+    set({ layoutType });
+  };
+
+  const draft = useMemo(() => ({
+    id: initial?.id || "custom-draft",
+    custom: true,
+    name: form.name || "Untitled template",
+    category: MY_CATEGORY,
+    baseCategory: layoutOptions.find((item) => item.layoutType === form.layoutType)?.category,
+    layoutType: form.layoutType,
+    theme: { c1: form.c1, c2: form.c2, fg: form.fg, style: form.style, deco: form.deco, angle: form.angle, bg: buildBackdrop(form) },
+    overrides: { ...(form.title.trim() ? { title: form.title } : {}), ...(form.body.trim() ? { [bodyKey]: form.body } : {}) },
+  }), [form, bodyKey, initial]);
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!form.name.trim()) { setError("Please give your template a name."); return; }
+    onSave({ ...draft, name: form.name.trim(), description: form.description.trim() || "My custom template." });
+  };
+
+  return (
+    <dialog ref={ref} className="tpl-dialog tpl-create-dialog" aria-label="Template studio" onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <form className="tpl-studio" onSubmit={submit}>
+        <div className="studio-form">
+          <header className="studio-head">
+            <div>
+              <span className="studio-badge"><Wand2 size={12} /> TEMPLATE STUDIO</span>
+              <h2>{initial ? "Edit your template" : "Design your own template"}</h2>
+              <p>Pick a layout, add your words, choose a look. Watch it come alive on the right.</p>
+            </div>
+            <button type="button" className="tpl-modal-close" aria-label="Close" onClick={onClose}><X size={18} /></button>
+          </header>
+
+          <div className="studio-scroll">
+            <section className="studio-step">
+              <h3><b>1</b> Name it</h3>
+              <input value={form.name} maxLength={50} onChange={(event) => { set({ name: event.target.value }); setError(""); }} placeholder="Template name, e.g. Safety Briefing Opener" autoFocus />
+              <input value={form.description} maxLength={110} onChange={(event) => set({ description: event.target.value })} placeholder="Short description (optional)" />
+            </section>
+
+            <section className="studio-step">
+              <h3><b>2</b> Choose a layout</h3>
+              {GROUPS.map((group) => <div className="layout-group" key={group}>
+                <span className="layout-group-label">{group}</span>
+                <div className="layout-tiles">{layoutOptions.filter((item) => item.category === group).map((item) => { const Icon = LAYOUT_ICONS[item.layoutType] || LayoutTemplate; return <button type="button" key={item.layoutType} className={`layout-tile${form.layoutType === item.layoutType ? " on" : ""}`} onClick={() => changeLayout(item.layoutType)} aria-pressed={form.layoutType === item.layoutType}><span><Icon size={17} /></span><em>{item.name}</em>{form.layoutType === item.layoutType && <i className="tile-check"><Check size={10} /></i>}</button>; })}</div>
+              </div>)}
+            </section>
+
+            <section className="studio-step">
+              <h3><b>3</b> Write your content</h3>
+              <input value={form.title} onChange={(event) => set({ title: event.target.value })} placeholder="Slide title" aria-label="Slide title" />
+              <textarea rows={3} value={form.body} onChange={(event) => set({ body: event.target.value })} placeholder={bodyLabel} aria-label={bodyLabel} />
+              <p className="studio-note">Type your own words. Until you do, the slide shows neutral placeholders.</p>
+            </section>
+
+            <section className="studio-step">
+              <h3><b>4</b> Pick a look</h3>
+              <div className="studio-looks">{LOOKS.map((look) => { const on = ["c1", "c2", "fg", "style", "deco", "angle"].every((key) => form[key] === look[key]); return <button type="button" key={look.name} aria-pressed={on} className={on ? "on" : ""} onClick={() => set({ c1: look.c1, c2: look.c2, fg: look.fg, style: look.style, deco: look.deco, angle: look.angle })}><span style={{ background: buildBackdrop(look), color: look.fg }}>Aa</span><small>{look.name}</small></button>; })}</div>
+            </section>
+
+            <section className="studio-step">
+              <h3><b>5</b> Fine-tune it</h3>
+              {PALETTE_GROUPS.map((group) => <div className="layout-group" key={group.group}>
+                <span className="layout-group-label">{group.group}</span>
+                <div className="studio-presets">{group.items.map((preset) => { const on = form.c1 === preset.c1 && form.c2 === preset.c2 && form.fg === preset.fg; return <button type="button" key={preset.name} aria-label={`${preset.name} colours`} aria-pressed={on} className={on ? "on" : ""} onClick={() => set({ c1: preset.c1, c2: preset.c2, fg: preset.fg })}><span style={{ background: buildBackdrop({ ...form, ...preset }), color: preset.fg }}>Aa</span><small>{preset.name}</small></button>; })}</div>
+              </div>)}
+              <div className="layout-group">
+                <span className="layout-group-label">Backdrop</span>
+                <div className="studio-styles">{BACKDROPS.map((item) => <button type="button" key={item.id} className={form.style === item.id ? "on" : ""} aria-pressed={form.style === item.id} onClick={() => set({ style: item.id })}><span style={{ background: buildBackdrop({ ...form, style: item.id, deco: "none" }) }} /><small>{item.name}</small></button>)}</div>
+              </div>
+              <div className="layout-group">
+                <span className="layout-group-label">Decoration</span>
+                <div className="studio-deco">{DECORATIONS.map((item) => <button type="button" key={item.id} className={form.deco === item.id ? "on" : ""} aria-pressed={form.deco === item.id} onClick={() => set({ deco: item.id })}><span style={{ background: buildBackdrop({ ...form, deco: item.id }), color: form.fg }}>{item.id === "none" ? <X size={14} /> : null}</span><small>{item.name}</small></button>)}</div>
+              </div>
+              <label className="studio-angle"><span>Gradient direction</span><input type="range" min="0" max="360" step="15" value={form.angle} onChange={(event) => set({ angle: Number(event.target.value) })} /><output>{form.angle}°</output></label>
+              <div className="layout-group">
+                <span className="layout-group-label">Custom colours</span>
+                <div className="studio-pickers">
+                  <label><input type="color" value={form.c1} onChange={(event) => set({ c1: event.target.value })} />Start</label>
+                  <label><input type="color" value={form.c2} onChange={(event) => set({ c2: event.target.value })} />End</label>
+                  <label><input type="color" value={form.fg} onChange={(event) => set({ fg: event.target.value })} />Text</label>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div className="studio-stage">
+          <span className="stage-blob blob-a" /><span className="stage-blob blob-b" /><span className="stage-blob blob-c" />
+          <div className="stage-top"><span className="stage-live"><i /> LIVE PREVIEW</span><span className="stage-name">{form.name || "Untitled template"}</span></div>
+          <div className="stage-frame">
+            <div className="stage-bar"><i /><i /><i /><small>{layoutOptions.find((item) => item.layoutType === form.layoutType)?.name}</small></div>
+            <div className="stage-slide"><FitSlide template={draft} /></div>
+          </div>
+          <p className="stage-hint"><Sparkles size={13} /> Everything stays editable after you click “Use Template”.</p>
+          {error && <p className="tpl-create-error" role="alert">{error}</p>}
+          <div className="stage-actions">
+            <button type="button" className="stage-cancel" onClick={onClose}>Cancel</button>
+            <button type="submit" className="stage-save"><Sparkles size={15} /> {initial ? "Save changes" : "Save template"}</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
   );
 }
 
@@ -210,6 +494,24 @@ export default function TemplatesPage({ onEditorOpenChange = NOOP, onPreview = N
   const [courses, setCourses] = useState(loadTemplateCourses);
   const [editor, setEditor] = useState(null);
   const [previewSlide, setPreviewSlide] = useState(null);
+  const [customTemplates, setCustomTemplates] = useState(loadCustomTemplates);
+  const [creator, setCreator] = useState(null); /* null = closed, {} = new, template = editing */
+
+  const persistCustom = (list) => {
+    setCustomTemplates(list);
+    try { localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(list)); } catch { /* keep the templates for this session */ }
+  };
+  const saveCustomTemplate = (template) => {
+    const exists = customTemplates.some((item) => item.id === template.id);
+    const saved = exists ? template : { ...template, id: `custom-${Date.now()}` };
+    persistCustom(exists ? customTemplates.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...customTemplates]);
+    setCreator(null);
+    setQuery("");
+    setCategory(MY_CATEGORY);
+  };
+  const deleteCustomTemplate = (template) => {
+    if (window.confirm(`Delete "${template.name}"? This cannot be undone.`)) persistCustom(customTemplates.filter((item) => item.id !== template.id));
+  };
 
   useEffect(() => {
     const syncCourses = () => {
@@ -240,12 +542,13 @@ export default function TemplatesPage({ onEditorOpenChange = NOOP, onPreview = N
 
   const openPreview = (template) => setActive(template);
 
-  const shown = useMemo(() => COURSE_TEMPLATES.filter((template) => template.category === category &&
-    `${template.name} ${template.description} ${template.category}`.toLowerCase().includes(query.trim().toLowerCase())), [category, query]);
+  const allTemplates = useMemo(() => [...COURSE_TEMPLATES, ...customTemplates.map((item) => ({ ...item, category: MY_CATEGORY }))], [customTemplates]);
+  const shown = useMemo(() => allTemplates.filter((template) => template.category === category &&
+    `${template.name} ${template.description} ${template.category}`.toLowerCase().includes(query.trim().toLowerCase())), [allTemplates, category, query]);
 
   /* Use Template: start a NEW course from this exact template and open it in the editor (no pop-up) */
   const startFromTemplate = (template) => {
-    const slide = buildSlide(template, template.category, `template-slide-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+    const slide = buildSlide(template, template.baseCategory || template.category, `template-slide-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
     const course = { id: Date.now(), title: "Untitled course", status: "Draft", slides: 1, edited: "just now" };
     try { localStorage.setItem(editKey(course), JSON.stringify({ v: 2, slides: [slide], brand: BRAND0 })); } catch { /* the editor falls back to its starter slides */ }
     const updated = [course, ...courses];
@@ -282,19 +585,19 @@ export default function TemplatesPage({ onEditorOpenChange = NOOP, onPreview = N
         </section>
 
         <section className="template-library" aria-label="Template library">
-          <div className="library-heading"><div><h2>Explore templates</h2><p>Start with a layout, then make it your own.</p></div><span className="total-count"><Layers3 size={15} /> {shown.length} templates</span></div>
+          <div className="library-heading"><div><h2>Explore templates</h2><p>Start with a layout, then make it your own.</p></div><div className="library-heading-actions"><span className="total-count"><Layers3 size={15} /> {shown.length} templates</span><button type="button" className="create-template-button" onClick={() => setCreator({})}><Wand2 size={15} /> Create template</button></div></div>
           <div className="template-controls">
             <label className="template-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search templates..." aria-label="Search templates" />{query && <button aria-label="Clear search" onClick={() => setQuery("")}><X size={15} /></button>}</label>
-            <div className="template-tabs" role="tablist" aria-label="Template categories">{categories.map((item) => <button type="button" role="tab" aria-selected={category === item} className={category === item ? "selected" : ""} key={item} onClick={() => setCategory(item)}>{item}<span>{COURSE_TEMPLATES.filter((template) => template.category === item).length}</span></button>)}</div>
+            <div className="template-tabs" role="tablist" aria-label="Template categories">{categories.map((item) => <button type="button" role="tab" aria-selected={category === item} className={category === item ? "selected" : ""} key={item} onClick={() => setCategory(item)}>{item}<span>{allTemplates.filter((template) => template.category === item).length}</span></button>)}</div>
           </div>
-          {shown.length ? <div className="template-grid">{shown.map((template) => <article className={`template-card template-card-${template.layoutType}`} key={template.id}>
+          {shown.length || category === MY_CATEGORY ? <div className="template-grid">{category === MY_CATEGORY && !query.trim() && <button type="button" className="template-card template-create-card" onClick={() => setCreator({})}><span className="create-card-glow" /><span className="create-card-icon"><Plus size={26} /></span><span className="create-card-spark s1">✦</span><span className="create-card-spark s2">✧</span><h3>Create your own template</h3><p>Pick a layout, write your words, choose your colours. Your design, your way.</p><span className="create-card-cta">Start designing <ArrowRight size={14} /></span></button>}{shown.map((template) => <article className={`template-card template-card-${template.layoutType}${template.custom ? " template-card-custom" : ""}`} key={template.id}>
             <div className="template-thumb">
               <button type="button" className="thumb-open" aria-label={`Preview ${template.name}`} onClick={() => openPreview(template)}><FitSlide template={template} /></button>
               <span className="thumb-category">{template.category}</span>
               <button className="thumb-preview" aria-label={`Preview ${template.name}`} onClick={() => openPreview(template)}><Image size={15} /></button>
             </div>
             <div className="template-card-copy"><span className="card-category">{template.category}</span><h3>{template.name}</h3><p>{template.description}</p></div>
-            <div className="template-card-actions"><button className="preview-button" onClick={() => openPreview(template)}><Eye size={14} /> Preview</button><button className="use-button" onClick={() => startFromTemplate(template)}>Use Template <ArrowRight size={14} /></button></div>
+            <div className="template-card-actions"><button className="preview-button" onClick={() => openPreview(template)}><Eye size={14} /> Preview</button><button className="use-button" onClick={() => startFromTemplate(template)}>Use Template <ArrowRight size={14} /></button>{template.custom && <><button type="button" className="preview-button tpl-icon-btn" aria-label={`Edit ${template.name}`} title="Edit" onClick={() => setCreator(template)}><Pencil size={14} /></button><button type="button" className="preview-button tpl-icon-btn tpl-danger" aria-label={`Delete ${template.name}`} title="Delete" onClick={() => deleteCustomTemplate(template)}><Trash2 size={14} /></button></>}</div>
           </article>)}</div> : <div className="template-empty"><span><Search size={22} /></span><h3>No templates found</h3><p>Try a different search or clear your query to see all {category.toLowerCase()} templates.</p><button onClick={() => setQuery("")}>Clear search</button></div>}
         </section>
       </main>
@@ -310,6 +613,8 @@ export default function TemplatesPage({ onEditorOpenChange = NOOP, onPreview = N
           <div className="tpl-modal-actions"><button className="preview-button" onClick={() => setActive(null)}>Close</button><button className="use-button" onClick={() => startFromTemplate(active)}>Use Template <ArrowRight size={14} /></button></div>
         </div>
       </dialog>}
+
+      {creator && <CustomTemplateDialog key={creator.id || "new"} initial={creator.id ? creator : null} onSave={saveCustomTemplate} onClose={() => setCreator(null)} />}
 
     </div>
   );

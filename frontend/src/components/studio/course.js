@@ -530,10 +530,9 @@ function CoverArt({ course }) {
 }
 
 /* ---------- 1. My courses ---------- */
-function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search }) {
-  const [filter, setFilter] = useState("All");
-  const [q, setQ] = useState("");
-  useEffect(() => { setQ(search || ""); }, [search]);   // header search drives this list
+function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search, q, setQ, filter, setFilter }) {
+  // q / filter live in the parent (Course) so the search results are still there after Preview / Edit / Exit
+  useEffect(() => { if (search !== undefined) setQ(search || ""); }, [search]);   // header search drives this list
   const [tour, setTour] = useState(false);
   const count = (st) => courses.filter((c) => c.status === st).length;
   // the list stays hidden until the learner/author searches: only courses whose NAME matches are shown
@@ -703,7 +702,7 @@ function CreateCourse({ onCancel, onSave }) {
   const [adding, setAdding] = useState(false);
   const [newCat, setNewCat] = useState("");
   useEffect(() => { try { localStorage.setItem("lernevo.categories", JSON.stringify(cats)); } catch (e) { /* ignore */ } }, [cats]);
-  const [f, setF] = useState({ img: "", title: "", desc: "", category: cats[0] || "", lang: "English", owner: "Priya Nair", dept: "Human Resources", audience: "All employees" });
+  const [f, setF] = useState({ img: "", title: "", desc: "", category: cats[0] || "", lang: "English", owner: "", dept: "", audience: "" });   // owner / department / audience start empty: the author types them
   const [cfg, setCfg] = useState({ dur: 20, pass: 70, attempts: "Unlimited", cert: "Issue on pass" });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const addCat = () => {
@@ -743,10 +742,10 @@ function CreateCourse({ onCancel, onSave }) {
     const pass = num(cfg.pass, 0, 100);
     const tries = cfg.attempts === "Unlimited" ? 0 : num(cfg.attempts, 1, 20);
     onSave({
-      id: Date.now(), status, art: initials, sub: cat, tag: `${cat} · ${f.dept}`,
+      id: Date.now(), status, art: initials, sub: cat, tag: f.dept.trim() ? `${cat} · ${f.dept.trim()}` : cat,
       title: f.title.trim() || "Untitled content", desc: f.desc.trim() || "No description yet.", slides: 0, min: dur, q: 0, img: f.img, done: 5, edited: "just now",
-      category: cat, lang: f.lang, owner: f.owner, dept: f.dept, audience: f.audience, pass, tries, fresh: true,
-      certificate: { ...DEFAULT_CERT, enabled: cfg.cert !== "None", issueOn: cfg.cert === "On completion" ? "completion" : "pass", signName: f.owner },
+      category: cat, lang: f.lang, owner: f.owner.trim(), dept: f.dept.trim(), audience: f.audience.trim(), pass, tries, fresh: true,
+      certificate: { ...DEFAULT_CERT, enabled: cfg.cert !== "None", issueOn: cfg.cert === "On completion" ? "completion" : "pass", signName: f.owner.trim() || DEFAULT_CERT.signName },
     }, openEditor);
   };
   const ready = [
@@ -842,9 +841,9 @@ function CreateCourse({ onCancel, onSave }) {
                     <div className="wz-seg">
                       {["English"].map((l) => <button type="button" key={l} className={f.lang === l ? "on" : ""} onClick={() => setF({ ...f, lang: l })}><Icon d={I.globe} size={13} /> {l}</button>)}
                     </div></div>
-                  <label className="field"><span>Content owner</span><div className="wz-input"><Icon d={I.user} size={16} /><input value={f.owner} onChange={set("owner")} /></div></label>
-                  <label className="field"><span>Department</span><div className="wz-input"><Icon d={I.grid} size={16} /><input value={f.dept} onChange={set("dept")} /></div></label>
-                  <label className="field"><span>Target audience</span><div className="wz-input"><Icon d={I.users} size={16} /><input value={f.audience} onChange={set("audience")} /></div><small>Who is this course for?</small></label>
+                  <label className="field"><span>Content owner</span><div className="wz-input"><Icon d={I.user} size={16} /><input value={f.owner} onChange={set("owner")} placeholder="e.g. your name" /></div></label>
+                  <label className="field"><span>Department</span><div className="wz-input"><Icon d={I.grid} size={16} /><input value={f.dept} onChange={set("dept")} placeholder="e.g. Human Resources" /></div></label>
+                  <label className="field"><span>Target audience</span><div className="wz-input"><Icon d={I.users} size={16} /><input value={f.audience} onChange={set("audience")} placeholder="e.g. All employees" /></div><small>Who is this course for?</small></label>
                 </div>
               </>)}
               {step === 2 && (
@@ -887,9 +886,9 @@ function CreateCourse({ onCancel, onSave }) {
                     <label className="span3"><small>Description</small><textarea rows="2" maxLength={220} value={f.desc} onChange={set("desc")} placeholder="No description yet." /></label>
                     <label><small>Category</small><select value={f.category} onChange={set("category")}>{cats.map((c) => <option key={c} value={c}>{c}</option>)}{!cats.length && <option value="">General</option>}</select></label>
                     <label><small>Language</small><select value={f.lang} onChange={set("lang")}><option>English</option></select></label>
-                    <label><small>Owner</small><input value={f.owner} onChange={set("owner")} /></label>
-                    <label><small>Department</small><input value={f.dept} onChange={set("dept")} /></label>
-                    <label><small>Audience</small><input value={f.audience} onChange={set("audience")} /></label>
+                    <label><small>Owner</small><input value={f.owner} onChange={set("owner")} placeholder="Not set" /></label>
+                    <label><small>Department</small><input value={f.dept} onChange={set("dept")} placeholder="Not set" /></label>
+                    <label><small>Audience</small><input value={f.audience} onChange={set("audience")} placeholder="Not set" /></label>
                     <label><small>Duration (min)</small><input type="number" min="1" max="600" value={cfg.dur} onChange={(e) => setCfg({ ...cfg, dur: e.target.value === "" ? "" : num(e.target.value, 1, 600) })} /></label>
                     <label><small>Pass mark (%)</small><input type="number" min="0" max="100" value={cfg.pass} onChange={(e) => setCfg({ ...cfg, pass: num(e.target.value, 0, 100) })} /></label>
                     <label><small>Attempts</small><input type="number" min="1" max="20" placeholder="Unlimited" value={cfg.attempts === "Unlimited" ? "" : cfg.attempts} onChange={(e) => setCfg({ ...cfg, attempts: e.target.value === "" ? "Unlimited" : String(num(e.target.value, 1, 20)) })} /></label>
@@ -926,7 +925,7 @@ function CreateCourse({ onCancel, onSave }) {
               <em>Draft</em>
             </div>
             <div className="wz-prev-body">
-              <small className="wz-prev-tag">{cat} · {f.dept}</small>
+              <small className="wz-prev-tag">{f.dept.trim() ? `${cat} · ${f.dept.trim()}` : cat}</small>
               <h3>{f.title || "Your content title"}</h3>
               <p>{f.desc || "Your short description will appear here so employees know what to expect."}</p>
               <div className="wz-prev-meta"><span><Icon d={I.clock} size={12} /> {cfg.dur} min</span><span><Icon d={I.users} size={12} /> {f.audience || "Everyone"}</span><span>{f.lang}</span></div>
@@ -1078,6 +1077,8 @@ export default function Course() {
   const [courses, setCourses] = useState(INITIAL_COURSES);
   const [current, setCurrent] = useState(INITIAL_COURSES[0]);
   const [startSlide, setStartSlide] = useState(null);   // slide to open when previewing from the editor
+  const [q, setQ] = useState("");                         // "Find a content" search text, kept while previewing / editing so Exit returns to the same search results
+  const [filter, setFilter] = useState("All");
 
   // clear the router flag so a page refresh does not reopen the create screen
   useEffect(() => {
@@ -1091,6 +1092,7 @@ export default function Course() {
         <main className="content">
           <MyCourses
             courses={courses}
+            q={q} setQ={setQ} filter={filter} setFilter={setFilter}
             onCreate={() => setView("create")}
             onPreview={(c) => { setCurrent(c); setStartSlide(null); setView("landing"); }}
             onEdit={(c) => { setCurrent(c); setView("editor"); }}
@@ -1152,10 +1154,10 @@ export default function Course() {
       )}
       {/* landing + player now live inside Preview.js */}
       {(view === "landing" || view === "player") && (
-        <Preview key={`${current.id}-${startSlide}`} course={current} startSlide={startSlide} onExit={() => setView("courses")} onClose={() => setView("editor")} />
+        <Preview key={`${current.id}-${startSlide}`} course={current} startSlide={startSlide} onExit={() => setView("courses")} onClose={() => setView("editor")} onFinish={() => setView("courses")} />
       )}
       {view === "editor" && (
-        <Edit course={current} onBack={() => setView("courses")} onPreview={(idx) => { setStartSlide(typeof idx === "number" ? idx : null); setView("landing"); }} />
+        <Edit course={current} onDuration={(m) => { setCourses((cs) => cs.map((x) => (x.id === current.id ? { ...x, min: m } : x))); setCurrent((c) => ({ ...c, min: m })); }} onBack={() => setView("courses")} onPreview={(idx) => { setStartSlide(typeof idx === "number" ? idx : null); setView("landing"); }} />
       )}
     </div>
   );
