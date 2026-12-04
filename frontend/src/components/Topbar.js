@@ -117,6 +117,9 @@ function colorFor(name) {
 export default function Topbar({
   user: userProp,
   initialNotifications = DUMMY_NOTIFICATIONS,
+  sectionOverride,
+  titleOverride,
+  organizationName,
 }) {
   // Real logged-in user (from login response). A `user` prop still overrides it.
   const [storedUser] = useState(readStoredUser);
@@ -185,8 +188,9 @@ export default function Topbar({
     s.items.some((it) => it.label === matchedLabel)
   );
 
-  const sectionLabel = section ? section.label.trim() : "";
-  const pageTitle = matchedLabel || "Dashboard";
+  // Props override the URL-based detection (used by the organization workspace)
+  const sectionLabel = sectionOverride || (section ? section.label.trim() : "");
+  const pageTitle = titleOverride || matchedLabel || "Dashboard";
 
   const time = now.toLocaleTimeString("en-IN", {
     hour: "2-digit",
@@ -222,6 +226,13 @@ export default function Topbar({
           letter-spacing: 0.08em;
           color: #8fa0bf;
           text-transform: uppercase;
+        }
+
+        .lv-topbar-org {
+          color: #2f6bff;
+          font-weight: 700;
+          text-transform: none;
+          letter-spacing: 0;
         }
 
         .lv-topbar-title {
@@ -297,7 +308,7 @@ export default function Topbar({
           width: 380px;
           max-width: calc(100vw - 32px);
           background: #fff;
-          border: 1px solid rgba(31, 76, 176, 0.12);
+          border: 1px solid rgba(31, 76, 176,0.12);
           border-radius: 14px;
           box-shadow: 0 18px 40px rgba(20, 33, 61, 0.16);
           overflow: hidden;
@@ -432,7 +443,14 @@ export default function Topbar({
 
       {/* LEFT: section + page title (changes on every sidebar click) */}
       <div>
-        {sectionLabel && <div className="lv-topbar-section">{sectionLabel}</div>}
+        {sectionLabel && (
+          <div className="lv-topbar-section">
+            {sectionLabel}
+            {organizationName && (
+              <span className="lv-topbar-org"> · {organizationName}</span>
+            )}
+          </div>
+        )}
         <div className="lv-topbar-title">{pageTitle}</div>
       </div>
 

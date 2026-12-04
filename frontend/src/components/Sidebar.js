@@ -222,8 +222,12 @@ export default function Sidebar({ onModuleSelect, activeOrganization = null }) {
     return true;
   };
 
-  // Keep the highlighted item in sync with the current URL
+  // Keep the highlighted item in sync with the current URL.
+  // When we're inside an organization workspace, the parent controls the active
+  // module via `activeOrganization`, so we skip URL matching (the URL stays
+  // "/organizations" while the workspace renders different modules).
   useEffect(() => {
+    if (activeOrganization) return;
     // "/timesheet" without a ?tab= opens the Scheduler, so highlight Scheduler
     const current =
       location.pathname === "/timesheet" && !location.search
@@ -240,7 +244,7 @@ export default function Sidebar({ onModuleSelect, activeOrganization = null }) {
       // Auto-open the section that contains the active item
       setOpenSections((prev) => ({ ...prev, [matched.section.label]: true }));
     }
-  }, [location.pathname, location.search]);
+  }, [location.pathname, location.search, activeOrganization]);
 
   const handleItemClick = (section, item) => {
     setActive(itemId(section, item));
