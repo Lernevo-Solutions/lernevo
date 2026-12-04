@@ -568,6 +568,12 @@ function QuestionForm({ initial, onClose, onSave }) {
   const [mandatory, setMandatory] = useState(initial?.mandatory ?? true);
   const [formError, setFormError] = useState("");
   const [draggedOption, setDraggedOption] = useState(null);
+  const [zoneOver, setZoneOver] = useState(false);
+  const [defaultMark] = useState(() => { const n = initial?.correct?.length; const m = Number(initial?.marks); return initial?.type === "Multiple Answer" && n && m > 0 ? Math.round(m / n * 100) / 100 : 0.5; });
+  const [optionMarks, setOptionMarks] = useState(Array.isArray(initial?.optionMarks) ? initial.optionMarks.map(String) : []);
+  const partialOn = type === "Multiple Answer";
+  const markOf = (i) => Number(optionMarks[i] ?? defaultMark) || 0;
+  const partialTotal = Math.round(correct.reduce((sum, i) => sum + markOf(i), 0) * 100) / 100;
   const changeOption = (i, value) => setOptions((old) => old.map((item, index) => index === i ? value : item));
   const toggleCorrect = (i, checked) => {
     setFormError("");
@@ -576,6 +582,7 @@ function QuestionForm({ initial, onClose, onSave }) {
   const deleteOption = (i) => {
     setOptions((old) => old.filter((_, index) => index !== i));
     setCorrect((old) => old.filter((index) => index !== i).map((index) => index > i ? index - 1 : index));
+    setOptionMarks((old) => old.filter((_, index) => index !== i));
   };
   const reorderOption = (from, to) => setOptions((old) => {
     if (from === to || from < 0 || to < 0 || from >= old.length || to >= old.length) return old;
@@ -605,10 +612,15 @@ function QuestionForm({ initial, onClose, onSave }) {
     event.preventDefault();
     const cleanOptions = options.map((item) => item.trim()).filter(Boolean);
     const cleanPairs = pairs.map(([left, right]) => [left.trim(), right.trim()]).filter(([left, right]) => left && right);
+    const savedOptionMarks = partialOn ? options.map((item, index) => item.trim() ? (correct.includes(index) ? markOf(index) : 0) : null).filter((value) => value !== null) : undefined;
     const savedOptions = type === "Short Answer" || type === "Matching Pairs" ? undefined : cleanOptions;
     const savedCorrect = type === "Rearrange" ? cleanOptions.map((_, i) => i) : correct.map((index) => options.slice(0, index + 1).filter((option) => option.trim()).length - 1).filter((index) => index >= 0 && index < cleanOptions.length);
     if (["Multiple Choice", "Multiple Answer", "True / False", "Drag & Drop"].includes(type) && savedCorrect.length === 0) {
       setFormError("Select at least one correct answer before saving.");
+      return;
+    }
+    if (partialOn && partialTotal <= 0) {
+      setFormError("Give marks to each correct answer before saving.");
       return;
     }
     if (type === "Rearrange" && cleanOptions.length === 0) {
@@ -620,16 +632,18 @@ function QuestionForm({ initial, onClose, onSave }) {
       return;
     }
     setFormError("");
-    onSave({ ...(initial || {}), id: initial?.id || `q-${Date.now()}`, type, question: question.trim(), marks, category: category.trim().toUpperCase(), description: description.trim(), explanation: explanation.trim(), branching: { correct: correctBranch, incorrect: incorrectBranch }, mandatory, ...(type === "Short Answer" ? { answer } : type === "Matching Pairs" ? { pairs: cleanPairs } : { options: savedOptions, correct: type === "Rearrange" ? cleanOptions.map((_, i) => i) : savedCorrect }) });
+    onSave({ ...(initial || {}), id: initial?.id || `q-${Date.now()}`, type, question: question.trim(), marks: partialOn ? String(partialTotal) : marks, optionMarks: savedOptionMarks, category: category.trim().toUpperCase(), description: description.trim(), explanation: explanation.trim(), branching: { correct: correctBranch, incorrect: incorrectBranch }, mandatory, ...(type === "Short Answer" ? { answer } : type === "Matching Pairs" ? { pairs: cleanPairs } : { options: savedOptions, correct: type === "Rearrange" ? cleanOptions.map((_, i) => i) : savedCorrect }) });
   };
   const branches = ["Continue to next slide", "Go to previous slide", "End course"];
   return <form className="qb-modal qb-edit-modal" role="dialog" aria-modal="true" aria-labelledby="qb-edit-modal-title" onSubmit={submit}>
     <header className="qb-modal-header"><h2 id="qb-edit-modal-title">{initial ? "Edit bank question" : "New question"}</h2><button className="qb-icon" type="button" aria-label="Close" onClick={onClose}><X size={19}/></button></header>
     <div className="qb-edit-body">
-      <section className="qb-edit-section"><h3>Question</h3><div className="qb-edit-type-row"><label>Question type<select value={type} onChange={(e) => changeType(e.target.value)}>{TYPES.map((item) => <option key={item}>{item}</option>)}</select></label><label>Marks<input type="number" min="0" step="0.5" value={marks} onChange={(e) => setMarks(e.target.value)} /></label></div><label>Question title<textarea required value={question} onChange={(e) => setQuestion(e.target.value)} rows="2" /></label><label>Description (optional)<input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A helpful hint for the learner" /></label><label>Category<input value={category} onChange={(e) => setCategory(e.target.value)} /></label></section>
+      <section className="qb-edit-section"><h3>Question</h3><div className="qb-edit-type-row"><label>Question type<select value={type} onChange={(e) => changeType(e.target.value)}>{TYPES.map((item) => <option key={item}>{item}</option>)}</select></label><label>Marks<input type="number" min="0" step="0.5" value={partialOn ? partialTotal : marks} readOnly={partialOn} title={partialOn ? "Total of the marks given to each correct answer" : undefined} onChange={(e) => setMarks(e.target.value)} /></label></div><label>Question title<textarea required value={question} onChange={(e) => setQuestion(e.target.value)} rows="2" /></label><label>Description (optional)<input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A helpful hint for the learner" /></label><label>Category<input value={category} onChange={(e) => setCategory(e.target.value)} /></label></section>
       {type !== "Short Answer" && <section className="qb-edit-section">
         <h3>{type === "True / False" ? "True or False" : type === "Matching Pairs" ? "Matching pairs" : type === "Rearrange" ? "Items to rearrange" : type === "Drag & Drop" ? "Draggable options" : "Answer options"}</h3>
-        <p className="qb-edit-help">{type === "Multiple Choice" ? "Click the circle to mark the correct answer." : type === "Multiple Answer" ? "Select every correct answer." : type === "Drag & Drop" ? "Add the draggable options and click the circle on the one learners must drop into the answer box." : type === "Rearrange" ? "List the items in the correct order — learners rearrange them into place." : type === "Matching Pairs" ? "Learners match each left item to the right one." : "Choose whether the statement is true or false."}</p>
+        
+        {type === "Multiple Choice" && <button className="qb-multi-marks-btn" type="button" onClick={() => changeType("Multiple Answer")}>Need 2 or more correct answers with separate marks (0.5 + 0.5)? Click here</button>}
+        <p className="qb-edit-help">{type === "Multiple Choice" ? "Click the circle to mark the correct answer." : type === "Multiple Answer" ? "Tick every correct answer, then set the marks for each one (e.g. 0.5 + 0.5). Total marks add up automatically." : type === "Drag & Drop" ? "Add the draggable options, then drag the correct one into the answer box." : type === "Rearrange" ? "List the items in the correct order — learners rearrange them into place." : type === "Matching Pairs" ? "Learners match each left item to the right one." : "Choose whether the statement is true or false."}</p>
         {type === "Matching Pairs" ? <div className="qb-edit-options">{pairs.map(([left, right], i) => <div className="qb-option-edit qb-pair-edit" key={i}>
           <input aria-label={`Term ${i + 1}`} value={left} onChange={(e) => setPairs((old) => old.map((pair, index) => index === i ? [e.target.value, pair[1]] : pair))} placeholder="Term" />
           <input aria-label={`Meaning ${i + 1}`} value={right} onChange={(e) => setPairs((old) => old.map((pair, index) => index === i ? [pair[0], e.target.value] : pair))} placeholder="Meaning" />
@@ -638,9 +652,21 @@ function QuestionForm({ initial, onClose, onSave }) {
           <span className="qb-order-number">{i + 1}</span>
           <input aria-label={`Ordered item ${i + 1}`} value={item} onChange={(e) => changeOption(i, e.target.value)} placeholder={`Item ${i + 1}`} />
           <button className="qb-delete" type="button" aria-label={`Delete item ${i + 1}`} onClick={() => deleteOption(i)}><Trash2 size={16}/></button>
-        </div>)}</div> : <div className={`qb-edit-options ${type === "True / False" ? "qb-true-false-options" : ""}`}>{options.map((item, i) => <div className="qb-option-edit" key={i}>
+        </div>)}</div> : type === "Drag & Drop" ? <div className="qb-edit-options qb-dnd-edit">
+          <div className={`qb-dnd-zone qb-dnd-zone-edit ${zoneOver ? "is-over" : ""} ${correct.length ? "is-set" : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setZoneOver(true); }} onDragLeave={() => setZoneOver(false)}
+            onDrop={(e) => { e.preventDefault(); setZoneOver(false); if (draggedOption !== null) { setFormError(""); setCorrect([draggedOption]); } setDraggedOption(null); }}>
+            {correct.length ? <><span>{options[correct[0]] || "(empty option)"} ✓</span><button className="qb-text-button" type="button" onClick={() => setCorrect([])}>Clear</button></> : "Drag the correct answer here"}
+          </div>
+          {options.map((item, i) => <div className={`qb-dnd-edit-row ${draggedOption === i ? "is-dragging" : ""} ${correct.includes(i) ? "is-correct" : ""}`} key={i} draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); setDraggedOption(i); }} onDragEnd={() => { setDraggedOption(null); setZoneOver(false); }}>
+            <span className="qb-dnd-grip" aria-hidden="true">⋮⋮</span>
+            <input aria-label={`Draggable option ${i + 1}`} value={item} onChange={(e) => changeOption(i, e.target.value)} placeholder={`Option ${i + 1}`} />
+            <button className="qb-delete" type="button" aria-label={`Delete option ${i + 1}`} onClick={() => deleteOption(i)}><Trash2 size={16}/></button>
+          </div>)}
+        </div> : <div className={`qb-edit-options ${type === "True / False" ? "qb-true-false-options" : ""}`}>{options.map((item, i) => <div className="qb-option-edit" key={i}>
           <input aria-label={`Correct answer ${i + 1}`} type={type === "Multiple Answer" ? "checkbox" : "radio"} name="correct" checked={correct.includes(i)} onChange={(e) => toggleCorrect(i, e.target.checked)} />
           {type === "True / False" ? <span className="qb-tf-label">{item}</span> : <input value={item} onChange={(e) => changeOption(i, e.target.value)} placeholder={`Option ${i + 1}`} />}
+          {partialOn && correct.includes(i) && <input className="qb-option-marks" aria-label={`Marks for option ${i + 1}`} type="number" min="0" step="0.5" value={optionMarks[i] ?? defaultMark} onChange={(e) => setOptionMarks((old) => { const next = [...old]; next[i] = e.target.value; return next; })} />}
           {type !== "True / False" && <button className="qb-delete" type="button" aria-label={`Delete option ${i + 1}`} onClick={() => deleteOption(i)}><Trash2 size={16}/></button>}
         </div>)}</div>}
         {type !== "True / False" && <button className="qb-add-option" type="button" onClick={() => type === "Matching Pairs" ? setPairs((old) => [...old, ["", ""]]) : setOptions((old) => [...old, ""])}><Plus size={16}/>{type === "Matching Pairs" ? "Add pair" : type === "Rearrange" ? "Add item" : "Add option"}</button>}
@@ -675,7 +701,7 @@ function QuestionContent({ item }) {
   if (item.type === "Short Answer") return <div className="qb-answer-placeholder"><i /> <span>{item.answer || "Expected answer"}</span></div>;
   if (item.type === "Matching Pairs") return <ul className="qb-content-list">{(item.pairs || []).map(([left, right]) => <li key={`${left}-${right}`}><i className="qb-dot" />{left} <span className="qb-match-arrow">→</span> {right}</li>)}</ul>;
   if (item.type === "Drag & Drop") return <DragDropPreview item={item} />;
-  return <ul className={`qb-content-list ${item.type === "Rearrange" ? "qb-order-list" : ""}`}>{(item.options || []).map((option, i) => <li key={`${option}-${i}`}><i className={`qb-dot ${item.correct?.includes(i) ? "is-correct" : ""}`} />{option}</li>)}</ul>;
+  return <ul className={`qb-content-list ${item.type === "Rearrange" ? "qb-order-list" : ""}`}>{(item.options || []).map((option, i) => <li key={`${option}-${i}`}><i className={`qb-dot ${item.correct?.includes(i) ? "is-correct" : ""}`} />{option}{item.optionMarks && item.correct?.includes(i) && <span className="qb-opt-marks-tag">+{item.optionMarks[i]}</span>}</li>)}</ul>;
 }
 
 export default function QuestionBank() {
