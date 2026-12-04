@@ -8,8 +8,9 @@
   color: #1f2430;
   background: #ffffff;
   padding: 24px 28px;
-  max-width: 1280px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
 }
 
 /* ---------- Header ---------- */
@@ -119,7 +120,7 @@
 .admin-search {
   position: relative;
   flex: 1 1 260px;
-  max-width: 340px;
+  max-width: 480px;
 }
 
 .admin-search svg {
@@ -179,13 +180,16 @@
   background: #ffffff;
   border: 1px solid #ecedf1;
   border-radius: 12px;
-  overflow: hidden;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .admin-table {
   width: 100%;
+  min-width: 840px;
   border-collapse: collapse;
   font-size: 13.5px;
+  table-layout: fixed;
 }
 
 .admin-table thead th {
@@ -206,11 +210,23 @@
   width: 36px;
 }
 
+.admin-table th:nth-child(2), .admin-table td:nth-child(2) { width: 14%; }
+.admin-table th:nth-child(3), .admin-table td:nth-child(3) { width: 19%; }
+.admin-table th:nth-child(4), .admin-table td:nth-child(4) { width: 13%; }
+.admin-table th:nth-child(5), .admin-table td:nth-child(5) { width: 12%; }
+.admin-table th:nth-child(6), .admin-table td:nth-child(6),
+.admin-table th:nth-child(7), .admin-table td:nth-child(7) { width: 8%; }
+.admin-table th:nth-child(8), .admin-table td:nth-child(8) { width: 8%; }
+.admin-table th:nth-child(9), .admin-table td:nth-child(9) { width: 110px; }
+
 .admin-table tbody td {
   padding: 12px 16px;
   border-bottom: 1px solid #f2f3f6;
   color: #1f2430;
   vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .admin-table tbody tr:last-child td {
@@ -262,7 +278,10 @@
 }
 
 /* ---------- Badges ---------- */
-.badge {
+.ua-layout .badge {
+  position: static;
+  top: auto;
+  left: auto;
   display: inline-block;
   padding: 3px 11px;
   border-radius: 999px;
@@ -271,22 +290,22 @@
   white-space: nowrap;
 }
 
-.badge-neutral {
+.ua-layout .badge-neutral {
   background: #f1f2f5;
   color: #4b5163;
 }
 
-.badge-success {
+.ua-layout .badge-success {
   background: #e1f8ea;
   color: #1a9c53;
 }
 
-.badge-warning {
+.ua-layout .badge-warning {
   background: #fef3d6;
   color: #b9860a;
 }
 
-.badge-muted {
+.ua-layout .badge-muted {
   background: #f1f2f5;
   color: #9aa1b1;
 }
@@ -384,20 +403,36 @@
 }
 
 /* ===== Sidebar + Main Layout ===== */
-.admin-layout {
+.ua-layout {
   display: flex;
   min-height: 100vh;
   width: 100%;
   background-color: #f7f8fa;
 }
 
-.admin-main {
+.ua-main {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 24px 36px;
-  overflow-x: hidden;
-  min-width: 0;
+  padding: 24px clamp(16px, 2.4vw, 36px);
+  overflow-x: clip;
+}
+
+/* The organization workspace owns its height and page gutters. */
+.ua-layout.ua-embedded {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  background: transparent;
+}
+
+.ua-layout.ua-embedded .ua-main {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
 }
 
 /* ===== Modal (Popup) Styles ===== */
@@ -503,3 +538,24 @@
   to { transform: translateY(0); opacity: 1; }
 }
 .ua-section-tabs{display:flex;gap:6px;margin:0 0 16px;border-bottom:1px solid #e4eaf3}.ua-section-tabs button{display:inline-flex;align-items:center;gap:7px;border:0;border-bottom:2px solid transparent;padding:10px 14px;background:transparent;color:#61718d;font-size:13px;font-weight:650;cursor:pointer}.ua-section-tabs button.active{border-bottom-color:#2867dc;color:#195bd0}.ua-embedded .rs-page{padding:0 0 24px}
+
+@media (max-width: 900px) {
+  .ua-main { padding-right: 20px; padding-left: 20px; }
+  .admin-header { align-items: flex-start; }
+  .admin-header-actions { margin-left: auto; }
+  .admin-toolbar { align-items: stretch; }
+  .admin-search { max-width: none; flex-basis: 100%; }
+  .admin-filters { width: 100%; }
+}
+
+@media (max-width: 600px) {
+  .ua-main { padding-right: 14px; padding-left: 14px; }
+  .admin-header { flex-direction: column; }
+  .admin-header-actions { width: 100%; margin-left: 0; }
+  .admin-header-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .admin-filters { display: grid; grid-template-columns: 1fr; }
+  .admin-filter { justify-content: space-between; }
+  .admin-footer { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .ua-section-tabs { overflow-x: auto; }
+  .admin-modal-row { grid-template-columns: 1fr; }
+}

@@ -611,7 +611,7 @@ export default function Organizations() {
 
   return (
       <div className="orgs-shell">
-      <Sidebar onModuleSelect={activeOrganization ? selectSidebarModule : undefined} />
+      <Sidebar onModuleSelect={activeOrganization ? selectSidebarModule : undefined} activeOrganization={activeOrganization} />
       <div className="orgs-shell-main">
         <Topbar />
         <div className="orgs-page">
@@ -781,11 +781,6 @@ export default function Organizations() {
                 {activeOrganization?.name === org.name && <>
                 <div className="orgs-workspace-topline">
                   <button className="orgs-back-btn" onClick={closeWorkspace}><ArrowLeft size={16} /> All organizations</button>
-                  <span className="orgs-current-org"><Building2 size={15} /> {org.name}</span>
-                </div>
-                <div className="orgs-workspace-heading">
-                  <div className="orgs-icon-box"><Building2 /></div>
-                  <div><div className="orgs-title">{org.name}</div><div className="orgs-subtitle">Organization HR Operations workspace</div></div>
                 </div>
                 <div className="orgs-workspace-layout">
                   <div className="orgs-module-content orgs-native-module-content">

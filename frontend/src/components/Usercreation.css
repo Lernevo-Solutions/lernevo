@@ -17,17 +17,21 @@
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
-  /* The layout around this page adds its own white gutter (--layout-pad).
-     The negative margin cancels it so the grey background reaches every edge,
-     exactly like the Organizations page. --uc-pad is the inner spacing. */
-  --layout-pad: 32px;
   --uc-pad: 36px;
-  margin: calc(-1 * var(--layout-pad));
+  margin: 0;
   padding: var(--uc-pad);
-  width: auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   box-sizing: border-box;
 }
 .uc-page *, .uc-modal * { box-sizing: border-box; }
+
+/* Embedded organization workspaces provide their own page gutter and height. */
+.orgs-module-panel[data-module="users"] .uc-page {
+  min-height: 0;
+  padding: 24px;
+}
 
 /* Header */
 .uc-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
@@ -132,6 +136,7 @@
 
 @media (max-width: 720px) {
   .uc-page { --uc-pad: 16px; }
+  .orgs-module-panel[data-module="users"] .uc-page { padding: 16px; }
   .uc-header { flex-direction: column; align-items: stretch; }
   .uc-add-btn { align-self: flex-start; }
   .uc-row { grid-template-columns: 1fr; }

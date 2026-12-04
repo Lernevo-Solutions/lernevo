@@ -19,5 +19,5 @@
 .admin-main {
   flex: 1;
   min-width: 0;   /* lets tables/content scroll instead of overflowing the flex row */
-  overflow-x: auto;
+  overflow-x: clip;
 }

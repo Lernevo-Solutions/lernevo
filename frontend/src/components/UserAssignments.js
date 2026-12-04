@@ -337,10 +337,10 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
   }
 
   return (
-    <div className={`admin-layout ${embedded ? "ua-embedded" : ""}`}>
+    <div className={`ua-layout ${embedded ? "ua-embedded" : ""}`}>
       {!embedded && <Sidebar />}
 
-      <div className="admin-main" style={{ paddingTop: embedded ? 0 : 88 }}>
+      <div className="ua-main" style={{ paddingTop: embedded ? 0 : 88 }}>
         {!embedded && <Topbar />}
         {/* ===== Header ===== */}
         <div className="admin-header">

@@ -180,10 +180,12 @@ const itemId = (section, item) => `${section.label}::${item.label}`;
 // an item can carry its own path; otherwise it uses ROUTE_MAP
 const itemPath = (item) => item.path || ROUTE_MAP[item.label];
 
-export default function Sidebar({ onModuleSelect }) {
+export default function Sidebar({ onModuleSelect, activeOrganization = null }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { organization, hasPermission } = usePermissionSystem();
+  const organizationLogo = activeOrganization?.logo || activeOrganization?.logoUrl || activeOrganization?.logo_url || "";
+  const [organizationLogoFailed, setOrganizationLogoFailed] = useState(false);
 
   const [active, setActive] = useState("Overview::Dashboard");
   // role is remembered so the Timesheet / Scheduler page can follow it (Employee sees only own plans)
@@ -202,6 +204,10 @@ export default function Sidebar({ onModuleSelect }) {
   useEffect(() => {
     try { sessionStorage.setItem("lv-open-sections", JSON.stringify(openSections)); } catch (err) { /* ignore */ }
   }, [openSections]);
+
+  useEffect(() => {
+    setOrganizationLogoFailed(false);
+  }, [activeOrganization?.id, activeOrganization?.name, organizationLogo]);
 
   const roles = ["Super Admin", "Org Admin", "Manager", "Employee", ...getRolesForOrganization(organization).map((item) => item.name)];
   const sidebarPermission = (section, label) => {
@@ -520,13 +526,24 @@ export default function Sidebar({ onModuleSelect }) {
       `}</style>
 
       <div className="lv-brand">
-        <div className="lv-brand-icon">
-          <img src="/logo.png" alt="Lernevo logo" className="lv-brand-logo" />
-        </div>
-        <div>
-          <div className="lv-brand-text-title">Lernevo</div>
-          <div className="lv-brand-text-sub">INTEGRATED PLATFORM</div>
-        </div>
+        {activeOrganization ? <>
+          <div className="lv-brand-icon" style={{ width: 34, height: 34, borderRadius: 9, overflow: "hidden", background: organizationLogo && !organizationLogoFailed ? "transparent" : "linear-gradient(135deg, var(--blue-1), var(--blue-2))" }}>
+            {organizationLogo && !organizationLogoFailed
+              ? <img src={organizationLogo} alt={`${activeOrganization.name} logo`} className="lv-brand-logo" style={{ width: 34, height: 34 }} onError={() => setOrganizationLogoFailed(true)} />
+              : <Building2 aria-hidden="true" />}
+          </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="lv-brand-text-title" title={activeOrganization.name} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{activeOrganization.name}</div>
+          </div>
+        </> : <>
+          <div className="lv-brand-icon">
+            <img src="/logo.png" alt="Lernevo logo" className="lv-brand-logo" />
+          </div>
+          <div>
+            <div className="lv-brand-text-title">Lernevo</div>
+            <div className="lv-brand-text-sub">INTEGRATED PLATFORM</div>
+          </div>
+        </>}
       </div>
 
       <div className="lv-role-block">
