@@ -537,4 +537,14 @@
 .studio-deco button:hover span{transform:translateY(-2px)}
 .studio-deco button.on span{box-shadow:0 0 0 2.5px #3159e8,0 8px 16px #3159e83a}
 .studio-deco small{color:#7b88a0;font-size:9px;font-weight:650}
-.studio-deco button.on small{color:#3159e8}
+.studio-deco button.on small{color:#3159e8}@media (min-width: 1051px) {
+  .templates-page {
+    margin-left: 0; 
+  }
+  .templates-main {
+    width: 100%;
+    margin: 0;
+    padding-left: 34px; 
+    padding-right: 34px;
+  }
+}

@@ -316,6 +316,6 @@
 
 /* after */
 .main-shell .dashboard {
-  margin-left: -35px;
-  width: calc(100% + 35px);
+  margin-left: 0;
+  width: 100%;
 }

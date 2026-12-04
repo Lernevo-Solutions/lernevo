@@ -985,4 +985,7 @@ label.btn { cursor: pointer; }
 .wz-cfg > .field:nth-child(2) { order: 3; grid-column: 1 / -1; }
 .wz-cfg > .field:nth-child(4) { order: 4; grid-column: 1 / -1; }
 .wz-opt { align-content: start; }
-@media (max-width: 640px) { .wz-cfg { grid-template-columns: 1fr; } .wz-cfg > .field { order: initial !important; } }
+@media (max-width: 640px) { .wz-cfg { grid-template-columns: 1fr; } .wz-cfg > .field { order: initial !important; } }.course-area .content {
+  margin-left: 0;
+  padding: 0 34px 56px;
+}
