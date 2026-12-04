@@ -965,3 +965,24 @@ label.btn { cursor: pointer; }
 
 
 
+
+/* ---- compact "Set duration" / "Max attempts" inputs, smaller pass-mark slider ---- */
+.wz-panel .field .wz-custom { margin-top: 2px; gap: 8px; }
+.wz-panel .field .wz-custom input:not([type=range]) { width: 72px; padding: 6px 10px; font-size: 13px; border-radius: 9px; text-align: center; }
+.wz-panel .field .wz-custom select { width: auto; padding: 6px 30px 6px 10px; font-size: 13px; font-weight: 600; border-radius: 9px; background-position: right 10px center; }
+.wz-panel .field .wz-custom label { font-size: 12px; }
+.wz-dur-edit { display: flex; align-items: center; gap: 6px; }
+.wz-facts.wz-edit .wz-dur-edit input { width: 56px; flex: none; }
+.wz-facts.wz-edit .wz-dur-edit select { width: auto; flex: 1; }
+.wz-range { height: 6px; }
+.wz-range::-webkit-slider-thumb { width: 18px; height: 18px; border-width: 4px; }
+.wz-range::-moz-range-thumb { width: 10px; height: 10px; border-width: 4px; }
+
+/* ---- config step layout: duration + attempts side by side, slider full width ---- */
+.wz-cfg { grid-template-columns: 1fr 1fr; column-gap: 40px; row-gap: 28px; align-items: start; }
+.wz-cfg > .field:nth-child(1) { order: 1; }
+.wz-cfg > .field:nth-child(3) { order: 2; }
+.wz-cfg > .field:nth-child(2) { order: 3; grid-column: 1 / -1; }
+.wz-cfg > .field:nth-child(4) { order: 4; grid-column: 1 / -1; }
+.wz-opt { align-content: start; }
+@media (max-width: 640px) { .wz-cfg { grid-template-columns: 1fr; } .wz-cfg > .field { order: initial !important; } }

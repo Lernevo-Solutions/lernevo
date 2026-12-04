@@ -616,7 +616,7 @@ function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search, q, se
                 </div>
               )}
               <div className="meta">
-                <span>{courseStats(c).slides} slides</span><span><Icon d={I.clock} size={11} /> {c.min} min</span><span>{courseStats(c).q} {courseStats(c).q === 1 ? "question" : "questions"}</span>
+                <span>{courseStats(c).slides} slides</span><span><Icon d={I.clock} size={11} /> {fmtDur(c.min)}</span><span>{courseStats(c).q} {courseStats(c).q === 1 ? "question" : "questions"}</span>
               </div>
               {c.learners && (
                 <div className="social">
@@ -691,6 +691,18 @@ function WizArt() {
   );
 }
 
+/* ---------- duration helpers: the wizard lets authors pick minutes / hours / days / weeks / months; "min" is always stored in minutes ---------- */
+const DUR_UNITS = [["minutes", 1], ["hours", 60], ["days", 1440], ["weeks", 10080], ["months", 43200]];
+const UNIT_MIN = Object.fromEntries(DUR_UNITS);
+const fmtDur = (m, long) => {
+  m = Number(m) || 0;
+  if (m <= 0) return "—";
+  for (const [label, f] of [["month", 43200], ["week", 10080], ["day", 1440], ["hr", 60]]) {
+    if (m >= f && m % f === 0) { const n = m / f; const l = label === "hr" && long ? "hour" : label; return `${n} ${l}${n === 1 || label === "hr" && !long ? "" : "s"}`; }
+  }
+  return long ? `${m} ${m === 1 ? "minute" : "minutes"}` : `${m} min`;
+};
+
 function CreateCourse({ onCancel, onSave }) {
   const [step, setStep] = useState(1);
   const wizRef = useRef(null);
@@ -713,7 +725,7 @@ function CreateCourse({ onCancel, onSave }) {
   const [newCat, setNewCat] = useState("");
   useEffect(() => { try { localStorage.setItem("lernevo.categories", JSON.stringify(cats)); } catch (e) { /* ignore */ } }, [cats]);
   const [f, setF] = useState({ img: "", title: "", desc: "", category: cats[0] || "", lang: "English", owner: "", dept: "", audience: "" });   // owner / department / audience start empty: the author types them
-  const [cfg, setCfg] = useState({ dur: 20, pass: 70, attempts: "Unlimited", cert: "Issue on pass" });
+  const [cfg, setCfg] = useState({ dur: 20, unit: "minutes", pass: 70, attempts: "Unlimited", cert: "Issue on pass" });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const addCat = () => {
     const v = newCat.trim().replace(/\s+/g, " ");
@@ -748,7 +760,7 @@ function CreateCourse({ onCancel, onSave }) {
   const initials = f.title.trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "NC";
   const pickFile = (file) => { if (file && file.type.startsWith("image/")) setF((p) => ({ ...p, img: URL.createObjectURL(file) })); };
   const finish = (status, openEditor = false) => {
-    const dur = num(cfg.dur, 1, 600) || 10;
+    const dur = Math.max(1, Math.round(num(cfg.dur, 1, 999) * UNIT_MIN[cfg.unit])) || 10;   // stored in minutes
     const pass = num(cfg.pass, 0, 100);
     const tries = cfg.attempts === "Unlimited" ? 0 : num(cfg.attempts, 1, 20);
     onSave({
@@ -858,22 +870,18 @@ function CreateCourse({ onCancel, onSave }) {
               </>)}
               {step === 2 && (
                 <div className="wz-cfg">
-                  <div className="field"><span>Estimated duration <b className="wz-bubble">{cfg.dur} min</b></span>
-                    <div className="wz-pills">
-                      {[10, 20, 30, 45, 60].map((m) => <button type="button" key={m} className={`wz-pill${Number(cfg.dur) === m ? " on" : ""}`} onClick={() => setCfg({ ...cfg, dur: m })}>{m} min</button>)}
-                    </div>
-                    <div className="wz-custom"><label htmlFor="wz-dur">Custom</label>
-                      <input id="wz-dur" type="number" min="1" max="600" value={cfg.dur} onChange={(e) => setCfg({ ...cfg, dur: e.target.value === "" ? "" : num(e.target.value, 1, 600) })} /><em>minutes</em></div></div>
+                  <div className="field"><span>Estimated duration <b className="wz-bubble">{cfg.dur === "" ? "—" : fmtDur(cfg.dur * UNIT_MIN[cfg.unit], true)}</b></span>
+                    <div className="wz-custom"><label htmlFor="wz-dur">Set duration</label>
+                      <input id="wz-dur" type="number" min="1" max="999" value={cfg.dur} onChange={(e) => setCfg({ ...cfg, dur: e.target.value === "" ? "" : num(e.target.value, 1, 999) })} />
+                      <select aria-label="Duration unit" value={cfg.unit} onChange={(e) => setCfg({ ...cfg, unit: e.target.value })}>{DUR_UNITS.map(([u]) => <option key={u} value={u}>{u.charAt(0).toUpperCase() + u.slice(1)}</option>)}</select></div></div>
                   <div className="field"><span>Pass mark <b className="wz-bubble">{cfg.pass}%</b></span>
                     <input type="range" className="wz-range" min="0" max="100" step="1" value={cfg.pass} onChange={(e) => setCfg({ ...cfg, pass: num(e.target.value, 0, 100) })}
-                      style={{ "--p": cfg.pass >= 100 ? "100%" : cfg.pass <= 0 ? "0%" : `calc(${cfg.pass}% + ${(0.5 - cfg.pass / 100) * 26}px)` }} />
+                      style={{ "--p": cfg.pass >= 100 ? "100%" : cfg.pass <= 0 ? "0%" : `calc(${cfg.pass}% + ${(0.5 - cfg.pass / 100) * 18}px)` }} />
                     <small>{cfg.pass === 0 ? "0% means everyone passes." : `Learners need at least ${cfg.pass}% on the quiz to pass.`}</small></div>
                   <div className="field"><span>Quiz attempts allowed</span>
-                    <div className="wz-seg">
-                      {["Unlimited", "1", "2", "3", "5"].map((a) => <button type="button" key={a} className={cfg.attempts === a ? "on" : ""} onClick={() => setCfg({ ...cfg, attempts: a })}>{a === "Unlimited" ? "Unlimited" : `${a} ${a === "1" ? "attempt" : "attempts"}`}</button>)}
-                    </div>
-                    <div className="wz-custom"><label htmlFor="wz-att">Custom</label>
-                      <input id="wz-att" type="number" min="1" max="20" placeholder="Unlimited" value={cfg.attempts === "Unlimited" ? "" : cfg.attempts} onChange={(e) => setCfg({ ...cfg, attempts: e.target.value === "" ? "Unlimited" : String(num(e.target.value, 1, 20)) })} /><em>attempts</em></div></div>
+                    <div className="wz-custom"><label htmlFor="wz-att">Max attempts</label>
+                      <input id="wz-att" type="number" min="1" max="20" placeholder="∞" value={cfg.attempts === "Unlimited" ? "" : cfg.attempts} onChange={(e) => setCfg({ ...cfg, attempts: e.target.value === "" ? "Unlimited" : String(num(e.target.value, 1, 20)) })} /><em>attempts</em></div>
+                    <small>Leave empty for unlimited attempts.</small></div>
                   <div className="field"><span>Certificate</span>
                     <div className="wz-opts">
                       {CERTS.map(([k, d, ic]) => (
@@ -899,7 +907,7 @@ function CreateCourse({ onCancel, onSave }) {
                     <label><small>Owner</small><input value={f.owner} onChange={set("owner")} placeholder="Not set" /></label>
                     <label><small>Department</small><input value={f.dept} onChange={set("dept")} placeholder="Not set" /></label>
                     <label><small>Audience</small><input value={f.audience} onChange={set("audience")} placeholder="Not set" /></label>
-                    <label><small>Duration (min)</small><input type="number" min="1" max="600" value={cfg.dur} onChange={(e) => setCfg({ ...cfg, dur: e.target.value === "" ? "" : num(e.target.value, 1, 600) })} /></label>
+                    <label><small>Duration</small><span className="wz-dur-edit"><input type="number" min="1" max="999" value={cfg.dur} onChange={(e) => setCfg({ ...cfg, dur: e.target.value === "" ? "" : num(e.target.value, 1, 999) })} /><select aria-label="Duration unit" value={cfg.unit} onChange={(e) => setCfg({ ...cfg, unit: e.target.value })}>{DUR_UNITS.map(([u]) => <option key={u} value={u}>{u.charAt(0).toUpperCase() + u.slice(1)}</option>)}</select></span></label>
                     <label><small>Pass mark (%)</small><input type="number" min="0" max="100" value={cfg.pass} onChange={(e) => setCfg({ ...cfg, pass: num(e.target.value, 0, 100) })} /></label>
                     <label><small>Attempts</small><input type="number" min="1" max="20" placeholder="Unlimited" value={cfg.attempts === "Unlimited" ? "" : cfg.attempts} onChange={(e) => setCfg({ ...cfg, attempts: e.target.value === "" ? "Unlimited" : String(num(e.target.value, 1, 20)) })} /></label>
                     <label><small>Certificate</small><select value={cfg.cert} onChange={set2("cert")}>{CERTS.map(([k]) => <option key={k} value={k}>{k}</option>)}</select></label>
@@ -938,7 +946,7 @@ function CreateCourse({ onCancel, onSave }) {
               <small className="wz-prev-tag">{f.dept.trim() ? `${cat} · ${f.dept.trim()}` : cat}</small>
               <h3>{f.title || "Your content title"}</h3>
               <p>{f.desc || "Your short description will appear here so employees know what to expect."}</p>
-              <div className="wz-prev-meta"><span><Icon d={I.clock} size={12} /> {cfg.dur} min</span><span><Icon d={I.users} size={12} /> {f.audience || "Everyone"}</span><span>{f.lang}</span></div>
+              <div className="wz-prev-meta"><span><Icon d={I.clock} size={12} /> {cfg.dur === "" ? "—" : fmtDur(cfg.dur * UNIT_MIN[cfg.unit])}</span><span><Icon d={I.users} size={12} /> {f.audience || "Everyone"}</span><span>{f.lang}</span></div>
               <div className="wz-prev-bar"><i style={{ width: `${step * 33.4}%` }} /></div>
               <small>{Math.round(step * 33.4)}% set up</small>
             </div>
@@ -963,7 +971,7 @@ function PreviewLanding({ course, onStart, onExit }) {
         <h1>{course.title}</h1>
         <p className="l-desc">{course.desc}</p>
         <div className="chips">
-          <span><Icon d={I.clock} size={11} /> {course.min} minutes</span>
+          <span><Icon d={I.clock} size={11} /> {fmtDur(course.min, true)}</span>
           <span>{courseStats(course).q} questions</span>
           <span><Icon d={I.users} size={11} /> All employees</span>
           <span>70% to pass</span>
