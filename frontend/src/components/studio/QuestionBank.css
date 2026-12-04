@@ -146,3 +146,24 @@
 .qb-import-list small.qb-form-error{color:#b43d47}
 .qb-import-list small.qb-import-dup{color:#9a6700}
 @media(max-width:560px){.qb-page .qb-header{flex-direction:column;align-items:flex-start}}
+/* Drag & Drop question editor */
+.qb-dnd-edit{gap:9px}
+.qb-dnd-zone-edit{display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;font-weight:600}
+.qb-dnd-zone-edit.is-over{border-color:#2864ed;background:#edf3ff}
+.qb-dnd-zone-edit.is-set{border-style:solid;border-color:#a7e3c8;background:#effcf6;color:#0c7a55}
+.qb-dnd-edit-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid #dce4ef;border-radius:10px;background:#fff;cursor:grab}
+.qb-dnd-edit-row:active{cursor:grabbing}
+.qb-dnd-edit-row.is-dragging{opacity:.5}
+.qb-dnd-edit-row.is-correct{border-color:#a7e3c8;background:#effcf6}
+.qb-dnd-edit-row>input{flex:1;min-width:0}
+.qb-dnd-grip{color:#9aa9c0;font-size:15px;letter-spacing:-3px;user-select:none}
+
+/* Per-option marks */
+.qb-partial-toggle{display:flex!important;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid #dce4ef;border-radius:10px;background:#f8faff;cursor:pointer}
+.qb-partial-toggle input{width:17px;height:17px;margin-top:2px;accent-color:#2864ed}
+.qb-partial-toggle span{display:grid;gap:2px;font-size:13px;color:#27364d}
+.qb-partial-toggle small{color:#70819b;font-size:12px;font-weight:400}
+.qb-modal input.qb-option-marks:not([type=checkbox]):not([type=radio]){width:72px;flex:none;min-height:34px;padding:6px 8px;text-align:center;border-color:#a7e3c8;background:#effcf6}
+.qb-opt-marks-tag{margin-left:6px;padding:1px 7px;border-radius:10px;background:#effcf6;color:#0c7a55;font-size:11px;font-weight:600}
+.qb-multi-marks-btn{width:100%;margin:0 0 4px;padding:11px 14px;border:1.5px dashed #2864ed;border-radius:10px;background:#edf3ff;color:#1d57d3;font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
+.qb-multi-marks-btn:hover{background:#e0eaff}
