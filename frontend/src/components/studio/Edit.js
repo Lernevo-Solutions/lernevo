@@ -976,23 +976,40 @@ function ImageField({ label, value, onChange }) {
 // untouched deck but should have its own template, swap it for the right one.
 /* ---------- read aloud engine (also exported for Preview.js) ---------- */
 // speaks `text`; onWord(start, end) fires for each word being read, onEnd() when finished. Returns a cancel function.
-const speakText = ({ text, voices = [], lang = "en-IN", rate = 1, who = "v1", onWord, onEnd }) => {
+const speakText = ({ text, voices = [], lang = "en-IN", rate = 1, who = "v1", onWord, onEnd, onError }) => {
   const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
   if (!synth) return null;
-  const { voice, exact } = pickVoice(voices, lang, who);
+  // some laptops load their voice list late (or return an empty list the first time), so ask the browser again right now
+  const list = voices.length ? voices : (synth.getVoices ? synth.getVoices() : []);
+  const { voice, exact } = pickVoice(list, lang, who);
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang; u.rate = rate; u.pitch = voicePitch(who, exact);
-  if (voice) { u.voice = voice; u.lang = voice.lang; }
-  let done = false;
-  const fin = () => { if (!done) { done = true; if (onEnd) onEnd(); } };
+  u.lang = voice ? voice.lang : lang; u.rate = rate; u.pitch = voicePitch(who, exact); u.volume = 1;
+  if (voice) u.voice = voice;
+  speakText.keep = u;   // Chrome can garbage-collect a running utterance and then never fires onend, so hold a reference
+  let done = false, started = false, startT = null, watch = null, keep = null;
+  const clear = () => { clearTimeout(startT); clearTimeout(watch); clearInterval(keep); };
+  const fin = () => { if (!done) { done = true; clear(); if (onEnd) onEnd(); } };
+  u.onstart = () => {
+    started = true; clearTimeout(watch);
+    // Chrome silently stops long speech (~15 s) on online voices; a pause/resume every 10 s keeps it going
+    keep = setInterval(() => { if (!synth.speaking) return clearInterval(keep); synth.pause(); synth.resume(); }, 10000);
+  };
   u.onboundary = (e) => {
     if (!onWord || e.name === "sentence") return;
     const m = /^\S+/.exec(text.slice(e.charIndex));
     onWord(e.charIndex, e.charIndex + (e.charLength || (m ? m[0].length : 0)));
   };
-  u.onend = fin; u.onerror = fin;
-  synth.cancel(); synth.speak(u);
-  return () => { done = true; synth.cancel(); };
+  u.onend = fin;
+  u.onerror = (e) => { if (e && e.error && e.error !== "canceled" && e.error !== "interrupted" && onError && !done) onError(e.error); fin(); };
+  synth.cancel();
+  // calling speak() in the same tick as cancel() makes Chrome / Edge drop the speech on many laptops, so wait a moment
+  startT = setTimeout(() => {
+    if (done) return;
+    try { synth.resume(); synth.speak(u); } catch (e) { if (onError) onError("failed"); return fin(); }
+    // if nothing has started after 6 s this laptop has no working voice for it
+    watch = setTimeout(() => { if (!started && !done) { synth.cancel(); if (onError) onError("no-voice"); fin(); } }, 6000);
+  }, 80);
+  return () => { done = true; clear(); synth.cancel(); };
 };
 
 /* ---------- colour contrast ---------- */
@@ -1238,6 +1255,7 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
       text, voices, lang: vc.lang, rate: vc.rate, who,
       onWord: (a, b) => setHl([a, b]),
       onEnd: () => { stopRef.current = null; setPlaying(false); setPv(""); setHl(null); },
+      onError: (code) => flash(code === "not-allowed" ? "Click anywhere on the page once, then press Listen again" : "This laptop has no working voice for Read aloud. Install a voice in system settings, or use “My voice”"),
     });
     setPlaying(true); setPv(tag);
   };
@@ -1259,10 +1277,11 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
       speakTts(slideText(cur), vc.who, "slide");
     } else if (vc.mode === "audio") {
       const b = await aGet(cur.id).catch(() => null);
-      if (!b) return flash("No audio on this slide yet");
+      if (!b) return flash("This slide's audio isn't on this laptop. Record or upload it again here");
       const a = new Audio(URL.createObjectURL(b)); a.playbackRate = vc.rate; audioRef.current = a;
       a.onended = () => setPlaying(false);
-      a.play().then(() => setPlaying(true)).catch(() => flash("Couldn't play the audio"));
+      a.onerror = () => { setPlaying(false); flash("This browser can't play that audio format. Upload an MP3 instead"); };
+      a.play().then(() => setPlaying(true)).catch((e) => { setPlaying(false); if (!(e && e.name === "NotSupportedError")) flash("Couldn't play the audio"); });
     } else flash("Turn on a voice in the Voice tab first");
   };
 
@@ -1287,7 +1306,8 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
     const id = selId;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream); const chunks = [];
+      const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported?.(t));
+      const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); const chunks = [];
       mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       mr.onstop = () => { stream.getTracks().forEach((t) => t.stop()); setRec(false); saveAudio(new Blob(chunks, { type: mr.mimeType || "audio/webm" }), "My recording", id); };
       recRef.current = mr; mr.start(); setRec(true);
