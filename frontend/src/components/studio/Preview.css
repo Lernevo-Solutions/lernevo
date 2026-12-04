@@ -126,7 +126,7 @@
 .pv-exit:hover { background: #ffffff24; }
 
 .pv-stage-wrap { flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px clamp(12px, 3vw, 36px) 14px; }
-.pv-stage { container-type: inline-size; width: min(100%, 1120px, calc((100vh - 230px) * 16 / 9)); }
+.pv-stage { container-type: inline-size; width: min(100%, 1120px, calc((100vh - 150px) * 16 / 9)); }
 .pv-slide-in.fwd { animation: pvNext .5s cubic-bezier(.2, .8, .2, 1) both; }
 .pv-slide-in.back { animation: pvPrev .5s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes pvNext { from { opacity: 0; transform: translateX(46px) scale(.985); } }
@@ -476,3 +476,58 @@
    Change --fb-space if the Feedback button is wider or narrower. */
 .pv-bar { --fb-space: 200px; padding-right: calc(clamp(14px, 3vw, 36px) + var(--fb-space)); }
 @media (max-width: 720px) { .pv-bar { padding-right: clamp(14px, 3vw, 36px); padding-bottom: 76px; } }
+
+/* =====================================================
+   DOCK: Back / Read aloud / Next live inside the slide
+   (the old full-width bottom bar is gone)
+   ===================================================== */
+.pv-bar-prog { position: fixed; left: 0; right: 0; bottom: 0; height: 3px; background: var(--line, #e5e7f2); z-index: 5; }
+.pv-bar-prog i { display: block; height: 100%; background: #4f46e5; transition: width .4s; }
+
+.pv-dock { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 1.2); margin-top: calc(var(--u) * .6); font-family: inherit; color: #1e1b4b; }
+.pv-dock.no-voice { justify-content: space-between; }
+.pv-dnav { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 7px 14px; border-radius: 99px; border: 1px solid #c7cbe6; background: #ffffffcc; color: #1e1b4b; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: transform .15s, background .15s; }
+.pv-dnav:hover:not(:disabled) { background: #fff; transform: translateY(-1px); }
+.pv-dnav:disabled { opacity: .35; cursor: not-allowed; }
+.pv-dnav.primary { border-color: transparent; background: #4f46e5; color: #fff; box-shadow: 0 6px 16px #4f46e550; }
+.pv-dnav.primary:hover:not(:disabled) { background: #4338ca; }
+
+.pv-dvoice { flex: 1; min-width: 0; max-width: 520px; display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 5px; border-radius: 99px; background: #ffffffd9; border: 1px solid #d5d9ee; transition: border-color .3s, box-shadow .3s; }
+.pv-dvoice.on { border-color: #4f46e5; box-shadow: 0 0 0 3px #4f46e51f; }
+.pv-dring { flex: none; width: 36px; height: 36px; padding: 3px; border-radius: 50%; background: conic-gradient(#4f46e5 calc(var(--p) * 1%), #dfe3f0 0); }
+.pv-dplay { display: grid; place-items: center; width: 100%; height: 100%; border: 0; border-radius: 50%; background: #4f46e5; color: #fff; cursor: pointer; transition: transform .15s; }
+.pv-dplay:hover { transform: scale(1.07); }
+.pv-dcap { flex: 1; min-width: 0; line-height: 1.25; }
+.pv-dcap b { display: block; font-size: 9.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: #4f46e5; }
+.pv-dcap p { margin: 1px 0 0; font-size: 12px; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-dspd { display: inline-flex; gap: 3px; flex: none; }
+.pv-dchip { min-width: 24px; height: 24px; padding: 0 6px; border-radius: 8px; border: 1px solid #d5d9ee; background: #f4f5fb; color: #1e1b4b; font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
+.pv-dchip.w { min-width: 34px; }
+.pv-dchip:hover:not(:disabled) { background: #e8eaf8; }
+.pv-dchip:disabled { opacity: .4; cursor: not-allowed; }
+.pv-slide.tone-dark .pv-dock { color: #fff; }
+.pv-slide.tone-dark .pv-dnav:not(.primary), .pv-slide.tone-dark .pv-dvoice { background: #ffffff1f; border-color: #ffffff3d; color: #fff; }
+.pv-slide.tone-dark .pv-dcap p { color: #e2e8f0; } .pv-slide.tone-dark .pv-dcap b { color: #c7d2fe; }
+.pv-slide.tone-dark .pv-dchip { background: #ffffff1f; border-color: #ffffff3d; color: #fff; }
+
+@media (max-width: 720px) {
+  .pv-dock { flex-wrap: wrap; margin-top: 10px; }
+  .pv-dvoice { order: -1; flex: 1 0 100%; max-width: none; }
+  .pv-dnav { flex: 1; }
+  .pv-bar-prog { position: fixed; }
+}
+/* =====================================================
+   FOOTER ALIGNMENT FIX
+   "Lernevo Academy · Internal training" + "Voice" chip + page count
+   sit on one centered line, aligned with the Back button's left edge.
+   ===================================================== */
+.pv-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: calc(var(--u) * 1.1); padding: 0 calc(var(--u) * .4); font-size: 12px; line-height: 1; opacity: 1; }
+.pv-foot small { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; line-height: 1; font-weight: 500; letter-spacing: .01em; color: inherit; opacity: .7; min-width: 0; white-space: nowrap; }
+.pv-foot > span { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .7; flex: none; }
+.pv-vtag { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 22px; padding: 0 10px; border-radius: 99px; font-size: 11.5px; line-height: 1; font-weight: 700; letter-spacing: .02em; opacity: 1; flex: none; }
+.pv-vtag svg { display: block; flex: none; }
+@media (max-width: 720px) {
+  .pv-foot, .pv-foot small, .pv-foot > span { font-size: 11px; }
+  .pv-foot small { gap: 8px; }
+  .pv-vtag { height: 20px; padding: 0 8px; font-size: 10.5px; }
+}

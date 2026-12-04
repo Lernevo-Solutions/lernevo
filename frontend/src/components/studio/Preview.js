@@ -306,7 +306,7 @@ function QTimer({ left, qt }) {
 }
 
 /* ---------- one slide ---------- */
-function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, perfect, onRetry, onVideoPlay, result, qt = 0, left = 0, showTimer = true, timedOut, liveRef }) {
+function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, perfect, onRetry, onVideoPlay, result, qt = 0, left = 0, showTimer = true, timedOut, liveRef, dock }) {
   const [sel, setSel] = useState([]);
   const [txt, setTxt] = useState("");
   const [hint, setHint] = useState(false);
@@ -477,7 +477,8 @@ function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, 
         )}
       </div>
 
-      <div className="pv-foot"><small>Lernevo Academy · Internal training{hasVoice && <span className="pv-vtag"><Ic n="speaker" size={11} /> Voice</span>}</small><span>{n} / {total}</span></div>
+      {dock}
+      <div className="pv-foot"><small>Lernevo Academy · Internal training</small><span>{n} / {total}</span></div>
     </div>
   );
 }
@@ -685,6 +686,32 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
   const caption = nar.err ? nar.err : nar.sents.length && nar.si >= 0 ? nar.sents[nar.si] : playing ? "Playing the recorded voice…" : nar.state === "paused" ? "Paused" : "Tap the speaker to listen to this slide";
   const vlabel = !s.voice || s.voice.mode === "none" ? "Read aloud" : s.voice.mode === "audio" ? "Recorded voice" : "Read aloud";
 
+  /* Back / voice / Next now live inside the slide card. The voice pill shows only on slides that have a voice (or in voice-guided mode). */
+  const showVoice = (!!s.voice && s.voice.mode !== "none") || auto;
+  const dock = (
+    <div className={`pv-dock${showVoice ? "" : " no-voice"}`}>
+      <button className="pv-dnav" style={showNav ? undefined : { visibility: "hidden" }} disabled={i === 0 || !showNav} onClick={() => goTo(i - 1)} aria-label="Back"><Ic n="back" size={14} /> <span>Back</span></button>
+      {showVoice && (
+        <div className={`pv-dvoice${playing ? " on" : ""}`}>
+          <div className="pv-dring" style={{ "--p": Math.round(nar.prog * 100) }}>
+            <button className="pv-dplay" onClick={toggleVoice} aria-label={playing ? "Pause voice" : "Listen to this slide"} title={playing ? "Pause" : "Listen to this slide (Space)"}>
+              <Ic n={playing ? "pause" : "speaker"} size={15} fill={playing} />
+            </button>
+          </div>
+          <div className="pv-dcap"><b>{vlabel}</b><p key={nar.si}>{caption}</p></div>
+          <span className="pv-dspd">
+            <button className="pv-dchip" onClick={() => stepSpeed(-1)} disabled={shownRate <= SPEEDS[0]} title="Slower" aria-label="Slower voice">−</button>
+            <button className="pv-dchip w" onClick={() => setSpeed(null)} title={userRate ? "Back to the course speed" : "Voice speed"} aria-label="Voice speed">{shownRate}×</button>
+            <button className="pv-dchip" onClick={() => stepSpeed(1)} disabled={shownRate >= SPEEDS[SPEEDS.length - 1]} title="Faster" aria-label="Faster voice">+</button>
+          </span>
+        </div>
+      )}
+      {i === total - 1
+        ? <button className="pv-dnav primary" disabled={locked} onClick={finish}><span>Finish</span> <Ic n="check" size={14} /></button>
+        : <button className="pv-dnav primary" style={showNav ? undefined : { visibility: "hidden" }} disabled={locked || !showNav} title={blocked ? "Answer this question to continue" : waiting ? "Next unlocks when the timer ends" : undefined} onClick={() => goTo(i + 1)}><span>{blocked ? "Answer to continue" : waiting ? `Next in ${Math.ceil(waitLeft)}s` : "Next"}</span> <Ic n={waiting ? "lock" : "next"} size={14} /></button>}
+    </div>
+  );
+
   return (
     <div className="pv" ref={root}>
       <div className="pl-aurora"><i /><i /><i /></div>
@@ -700,42 +727,16 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
       </header>
 
       {s.duration > 0 && i < total - 1 && limLeft > 0 && <div role="timer" style={{ position: "fixed", top: 74, right: 18, zIndex: 20, display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 99, background: "#0f172acc", color: "#fff", fontSize: 12.5, fontWeight: 700 }}><Ic n="clock" size={13} /> {fmtT(Math.ceil(limLeft))} left on this slide</div>}
-      {note && <div role="status" style={{ position: "fixed", left: "50%", bottom: 104, transform: "translateX(-50%)", zIndex: 30, padding: "9px 18px", borderRadius: 99, background: "#0f172a", color: "#fff", fontSize: 13.5, fontWeight: 600, boxShadow: "0 10px 30px #0004" }}>{note}</div>}
+      {note && <div role="status" style={{ position: "fixed", left: "50%", bottom: 28, transform: "translateX(-50%)", zIndex: 30, padding: "9px 18px", borderRadius: 99, background: "#0f172a", color: "#fff", fontSize: 13.5, fontWeight: 600, boxShadow: "0 10px 30px #0004" }}>{note}</div>}
       <main className="pv-stage-wrap">
         <div className="pv-stage">
           <div key={s.id} className={`pv-slide-in ${dir > 0 ? "fwd" : "back"}`}>
-            <Slide s={s} n={i + 1} total={total} course={course} title={course.title} name={name} pick={answers[s.id]} onPick={pick} score={score} passed={passed} perfect={perfect} result={result} onRetry={retry} onVideoPlay={nar.stop} qt={qt} left={leftNow} showTimer={showTimer} timedOut={timedOut[s.id]} liveRef={liveRef} />
+            <Slide s={s} n={i + 1} total={total} course={course} title={course.title} name={name} pick={answers[s.id]} onPick={pick} score={score} passed={passed} perfect={perfect} result={result} onRetry={retry} onVideoPlay={nar.stop} dock={dock} qt={qt} left={leftNow} showTimer={showTimer} timedOut={timedOut[s.id]} liveRef={liveRef} />
           </div>
         </div>
       </main>
 
-      <footer className="pv-bar">
-        <button className="pv-nav" style={showNav ? undefined : { visibility: "hidden" }} disabled={i === 0 || !showNav} onClick={() => goTo(i - 1)}><Ic n="back" size={15} /> <span>Back</span></button>
-
-        <div className={`pv-voice${playing ? " on" : ""}`}>
-          <div className="pv-ring" style={{ "--p": Math.round(nar.prog * 100) }}>
-            <button className="pv-play" onClick={toggleVoice} aria-label={playing ? "Pause voice" : "Listen to this slide"} title={playing ? "Pause" : "Listen to this slide (Space)"}>
-              <Ic n={playing ? "pause" : "speaker"} size={20} fill={playing} />
-            </button>
-          </div>
-          <div className="pv-cap">
-            <div className="pv-cap-top"><span><Ic n="speaker" size={11} /> {vlabel}</span><Wave on={playing} />{nar.sents.length > 1 && nar.si >= 0 && <em style={{ fontStyle: "normal", marginLeft: "auto", fontSize: 11, fontWeight: 700, opacity: .6 }}>{nar.si + 1} / {nar.sents.length}</em>}</div>
-            <p key={nar.si}>{caption}</p>
-          </div>
-          <div className="pv-vctl">
-            <span className="pv-spd" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <button className="pv-chip" onClick={() => stepSpeed(-1)} disabled={shownRate <= SPEEDS[0]} title="Slower" aria-label="Slower voice">−</button>
-              <button className="pv-chip" onClick={() => setSpeed(null)} title={userRate ? "Back to the course speed" : "Voice speed"} aria-label="Voice speed">{shownRate}×</button>
-              <button className="pv-chip" onClick={() => stepSpeed(1)} disabled={shownRate >= SPEEDS[SPEEDS.length - 1]} title="Faster" aria-label="Faster voice">+</button>
-            </span>
-          </div>
-        </div>
-
-        {i === total - 1
-          ? <button className="pv-nav primary" disabled={locked} onClick={finish}><span>Finish</span> <Ic n="check" size={15} /></button>
-          : <button className="pv-nav primary" style={showNav ? undefined : { visibility: "hidden" }} disabled={locked || !showNav} title={blocked ? "Answer this question to continue" : waiting ? "Next unlocks when the timer ends" : undefined} onClick={() => goTo(i + 1)}><span>{blocked ? "Answer to continue" : waiting ? `Next in ${Math.ceil(waitLeft)}s` : "Next"}</span> <Ic n={waiting ? "lock" : "next"} size={15} /></button>}
-        <div className="pv-bar-prog"><i style={{ width: `${pct}%` }} /></div>
-      </footer>
+      <div className="pv-bar-prog"><i style={{ width: `${pct}%` }} /></div>
     </div>
   );
 }

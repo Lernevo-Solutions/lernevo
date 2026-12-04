@@ -79,7 +79,9 @@ const vNorm = (v) => String(v.lang || "").toLowerCase().replace("_", "-");
 const pickVoice = (voices, lang, who) => {
   const l = String(lang).toLowerCase(), l2 = l.slice(0, 2);
   const want = who === "v2" ? MALE_RE : FEM_RE, other = who === "v2" ? FEM_RE : MALE_RE;
-  const pools = [voices.filter((v) => vNorm(v) === l), voices.filter((v) => vNorm(v).startsWith(l2)), voices];
+  // a friend's laptop often has no en-IN voice: stay on English voices (never a random Hindi/Tamil one) and prefer voices that work offline
+  const local = (a) => [...a.filter((v) => v.localService), ...a.filter((v) => !v.localService)];
+  const pools = [voices.filter((v) => vNorm(v) === l), voices.filter((v) => vNorm(v).startsWith(l2)), voices.filter((v) => vNorm(v).startsWith("en")), voices].map(local);
   for (const p of pools) { const m = p.find((v) => want.test(v.name)); if (m) return { voice: m, exact: true }; }
   for (const p of pools) { const m = p.find((v) => !other.test(v.name)); if (m) return { voice: m, exact: false }; }
   return { voice: voices.find((v) => v.default) || voices[0] || null, exact: false };
@@ -628,7 +630,7 @@ function Media({ s, edit, upd, video }) {
             )}
           </div>}
       {note && <small className="ps-note">{note}</small>}
-      {video && !edit && <span className="ps-play"><Ic n="play" size={30} /></span>}
+      {video && !edit && src && <span className="ps-play"><Ic n="play" size={30} /></span>}
       {edit && (
         <>
           {video && vsrc && <button type="button" className="ps-mbtn ps-m2" onClick={() => vpick.current?.click()}><Ic n="upload" size={14} /> Video</button>}
@@ -638,6 +640,43 @@ function Media({ s, edit, upd, video }) {
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => read(e.target.files?.[0])} />
         </>
       )}
+    </div>
+  );
+}
+
+/* ---------- drag & drop question ---------- */
+// author: drag the correct option into the answer box to mark it correct. Learner view: drag an option into the box.
+function DndOpts({ s, edit, upd, listSet, rmOpt }) {
+  const [over, setOver] = useState(false);
+  const [dropped, setDropped] = useState(null);
+  const grab = (i) => (ev) => { ev.dataTransfer.setData("text/plain", String(i)); ev.dataTransfer.effectAllowed = "move"; };
+  const onDrop = (ev) => {
+    ev.preventDefault(); setOver(false);
+    const i = Number(ev.dataTransfer.getData("text/plain"));
+    if (Number.isNaN(i) || i < 0 || i >= s.options.length) return;
+    if (edit) upd({ answer: i }); else setDropped(i);
+  };
+  const shown = edit ? s.answer : dropped;
+  const verdict = edit || shown === null ? "" : shown === s.answer ? "right" : "wrong";
+  const zoneBorder = over ? "#2563eb" : verdict === "right" ? "#16a34a" : verdict === "wrong" ? "#dc2626" : "currentColor";
+  return (
+    <div className="ps-dnd" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div onDragOver={(ev) => { ev.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}
+        onClick={() => !edit && setDropped(null)}
+        style={{ minHeight: 64, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 14, border: `2.5px dashed ${zoneBorder}`, opacity: shown === null && !over ? 0.75 : 1, fontWeight: 700, padding: "10px 16px", textAlign: "center", transition: "all .15s" }}>
+        {shown === null || shown === undefined ? (edit ? "Drag the CORRECT option here" : "Drag your answer here") : <span>{s.options[shown]}{edit ? "  ✓ correct answer" : verdict === "right" ? "  ✓" : "  ✗ tap to try again"}</span>}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+        {s.options.map((o, i) => (
+          <div key={i} draggable={!edit} onDragStart={!edit ? grab(i) : undefined} onClick={() => !edit && setDropped(i)}
+            style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderRadius: 999, border: `2px solid ${edit && i === s.answer ? "#16a34a" : "currentColor"}`, background: "rgba(255,255,255,.14)", cursor: edit ? "default" : "grab", userSelect: edit ? "auto" : "none" }}>
+            {edit && <span draggable onDragStart={grab(i)} title="Drag this into the answer box" style={{ cursor: "grab", fontSize: 18, lineHeight: 1 }}>⠿</span>}
+            <Ed edit={edit} v={o} on={(v) => listSet("options", i, v)} ph="Option" />
+            {edit && s.options.length > 2 && <button type="button" className="ps-rm" aria-label="Remove option" onClick={() => rmOpt(i)}><Ic n="x" size={12} /></button>}
+          </div>
+        ))}
+        {edit && s.options.length < 6 && <button type="button" className="ps-add" onClick={() => upd({ options: [...s.options, "New option"] })}><Ic n="plus" size={13} /> Add option</button>}
+      </div>
     </div>
   );
 }
@@ -816,7 +855,9 @@ function SlideView({ s, n, title, edit, upd, scale, go, hasPrev, hasNext }) {
             )}
             <Ed edit={edit} cls="ps-q" v={s.q} on={set("q")} ph="Type the question" />
 
-            {(L === "mcq" || L === "multi") && (
+            {L === "mcq" && s.dnd && <DndOpts s={s} edit={edit} upd={upd} listSet={listSet} rmOpt={rmOpt} />}
+
+            {(L === "multi" || (L === "mcq" && !s.dnd)) && (
               <div className="ps-opts">
                 {s.options.map((o, i) => {
                   const on = L === "multi" ? s.answers.includes(i) : i === s.answer;
@@ -976,17 +1017,18 @@ function ImageField({ label, value, onChange }) {
 // untouched deck but should have its own template, swap it for the right one.
 /* ---------- read aloud engine (also exported for Preview.js) ---------- */
 // speaks `text`; onWord(start, end) fires for each word being read, onEnd() when finished. Returns a cancel function.
-const speakText = ({ text, voices = [], lang = "en-IN", rate = 1, who = "v1", onWord, onEnd, onError }) => {
+const speakText = ({ text, voices = [], lang = "en-IN", rate = 1, who = "v1", onWord, onEnd, onError, _retry = false }) => {
   const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
   if (!synth) return null;
   // some laptops load their voice list late (or return an empty list the first time), so ask the browser again right now
   const list = voices.length ? voices : (synth.getVoices ? synth.getVoices() : []);
-  const { voice, exact } = pickVoice(list, lang, who);
+  let { voice, exact } = pickVoice(list, lang, who);
+  if (_retry) { voice = null; exact = false; }   // second try: let the browser use its own default voice
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = voice ? voice.lang : lang; u.rate = rate; u.pitch = voicePitch(who, exact); u.volume = 1;
+  u.lang = voice ? voice.lang : (_retry ? "en-US" : lang); u.rate = rate; u.pitch = voicePitch(who, exact); u.volume = 1;
   if (voice) u.voice = voice;
   speakText.keep = u;   // Chrome can garbage-collect a running utterance and then never fires onend, so hold a reference
-  let done = false, started = false, startT = null, watch = null, keep = null;
+  let done = false, started = false, startT = null, watch = null, keep = null, cancelRetry = null;
   const clear = () => { clearTimeout(startT); clearTimeout(watch); clearInterval(keep); };
   const fin = () => { if (!done) { done = true; clear(); if (onEnd) onEnd(); } };
   u.onstart = () => {
@@ -1000,16 +1042,27 @@ const speakText = ({ text, voices = [], lang = "en-IN", rate = 1, who = "v1", on
     onWord(e.charIndex, e.charIndex + (e.charLength || (m ? m[0].length : 0)));
   };
   u.onend = fin;
-  u.onerror = (e) => { if (e && e.error && e.error !== "canceled" && e.error !== "interrupted" && onError && !done) onError(e.error); fin(); };
+  u.onerror = (e) => {
+    const bad = e && e.error && e.error !== "canceled" && e.error !== "interrupted";
+    if (bad && !_retry && !done && e.error !== "not-allowed") { done = true; clear(); cancelRetry = speakText({ text, voices, lang, rate, who, onWord, onEnd, onError, _retry: true }); return; }
+    if (bad && onError && !done) onError(e.error);
+    fin();
+  };
   synth.cancel();
   // calling speak() in the same tick as cancel() makes Chrome / Edge drop the speech on many laptops, so wait a moment
   startT = setTimeout(() => {
     if (done) return;
     try { synth.resume(); synth.speak(u); } catch (e) { if (onError) onError("failed"); return fin(); }
     // if nothing has started after 6 s this laptop has no working voice for it
-    watch = setTimeout(() => { if (!started && !done) { synth.cancel(); if (onError) onError("no-voice"); fin(); } }, 6000);
+    watch = setTimeout(() => {
+      if (started || done) return;
+      synth.cancel();
+      if (!_retry) { done = true; clear(); cancelRetry = speakText({ text, voices, lang, rate, who, onWord, onEnd, onError, _retry: true }); return; }
+      if (onError) onError("no-voice");
+      fin();
+    }, 4000);
   }, 80);
-  return () => { done = true; clear(); synth.cancel(); };
+  return () => { done = true; clear(); if (cancelRetry) cancelRetry(); synth.cancel(); };
 };
 
 /* ---------- colour contrast ---------- */
@@ -1149,7 +1202,7 @@ const isOldStarter = (arr) => {
   return !!c && c.body === "Personal data is any information that can identify a living person.";
 };
 
-const load = (KEY, course) => {
+const loadBase = (KEY, course) => {
   try {
     const v = JSON.parse(localStorage.getItem(KEY));
     const arr = Array.isArray(v) ? v : v && v.slides;
@@ -1160,6 +1213,41 @@ const load = (KEY, course) => {
   } catch (e) { /* ignore */ }
   return { slides: starterSlides(course), brand: starterBrand(course) };
 };
+/* ---------- Question bank -> course ----------
+   "Add to course" in the Question bank saves the question into course.bankQuestions
+   (localStorage "content-studio-courses"). Turn each one into a real question slide here.
+   Drag & Drop comes in as a single-answer question (pick the right option). Rearrange and Matching Pairs have no slide here yet, so they are skipped. */
+const BANK_COURSES_KEY = "content-studio-courses";
+const bankToSlide = (b) => {
+  const common = { bankId: b.id, title: "Question", q: b.question || "", explain: b.explanation || "", hint: b.description || "", pts: Number(b.marks) || 1, must: b.mandatory !== false };
+  if (b.type === "Multiple Choice" || b.type === "Drag & Drop") return S("mcq", { ...common, dnd: b.type === "Drag & Drop", q: b.type === "Drag & Drop" ? (b.question || "").replace(/^\s*drag the correct answer:?\s*/i, "") : common.q, options: (b.options && b.options.length ? b.options : ["Option A", "Option B"]), answer: (b.correct && b.correct[0]) || 0 });
+  if (b.type === "Multiple Answer") return S("multi", { ...common, options: (b.options && b.options.length ? b.options : ["Option A", "Option B"]), answers: b.correct && b.correct.length ? b.correct : [0] });
+  if (b.type === "True / False") return S("tf", { ...common, answer: (b.correct && b.correct[0]) || 0 });
+  if (b.type === "Short Answer") return S("short", { ...common, accepted: b.answer || "" });
+  return null;
+};
+const goneOf = (KEY) => { try { const v = JSON.parse(localStorage.getItem(KEY)); return v && Array.isArray(v.bankGone) ? v.bankGone : []; } catch (e) { return []; } };
+const bankSeenOf = (KEY, slides) => {
+  let old = [];
+  try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && Array.isArray(v.bankSeen)) old = v.bankSeen; } catch (e) { /* ignore */ }
+  return [...new Set([...old, ...slides.map((x) => x.bankId).filter(Boolean)])];
+};
+const withBank = (slides, KEY, course) => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(BANK_COURSES_KEY));
+    const mine = Array.isArray(stored) ? stored.find((c) => String(c.id) === String(course.id)) : null;
+    const bank = [...((mine && mine.bankQuestions) || []), ...(course.bankQuestions || [])];
+    const seen = [...bankSeenOf(KEY, slides), ...goneOf(KEY)];
+    const fresh = [];
+    bank.forEach((b) => {
+      if (!b || !b.id || seen.includes(b.id) || fresh.some((f) => f.bankId === b.id)) return;
+      const sl = bankToSlide(b);
+      if (sl) fresh.push(norm(sl));
+    });
+    return fresh.length ? bySec([...slides, ...fresh]) : slides;
+  } catch (e) { return slides; }
+};
+const load = (KEY, course) => { const r = loadBase(KEY, course); return { ...r, slides: withBank(r.slides, KEY, course) }; };
 const loadCourse = (course) => load(`lernevo.edit.${course.id}`, course);
 // real numbers for the course cards: whatever the editor holds (or would open with)
 const courseStats = (course) => {
@@ -1277,7 +1365,7 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
       speakTts(slideText(cur), vc.who, "slide");
     } else if (vc.mode === "audio") {
       const b = await aGet(cur.id).catch(() => null);
-      if (!b) return flash("This slide's audio isn't on this laptop. Record or upload it again here");
+      if (!b) { flash("This slide's recording is saved only on the laptop that made it, so reading aloud instead"); return speakTts(slideText(cur), vc.who, "slide"); }
       const a = new Audio(URL.createObjectURL(b)); a.playbackRate = vc.rate; audioRef.current = a;
       a.onended = () => setPlaying(false);
       a.onerror = () => { setPlaying(false); flash("This browser can't play that audio format. Upload an MP3 instead"); };
@@ -1322,7 +1410,7 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
   useEffect(() => {
     setSaved("saving");
     const t = setTimeout(() => {
-      try { localStorage.setItem(KEY, JSON.stringify({ v: 2, slides, brand })); setSaved("saved"); } catch (e) { setSaved("local"); }
+      try { localStorage.setItem(KEY, JSON.stringify({ v: 2, slides, brand, bankSeen: bankSeenOf(KEY, slides), bankGone: goneOf(KEY) })); setSaved("saved"); } catch (e) { setSaved("local"); }
     }, 500);
     return () => clearTimeout(t);
   }, [slides, brand, KEY]);
@@ -1331,9 +1419,9 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
   const latest = useRef({ slides, brand });
   latest.current = { slides, brand };
   const saveNow = (say) => {
-    try { localStorage.setItem(KEY, JSON.stringify({ v: 2, slides: latest.current.slides, brand: latest.current.brand })); setSaved("saved"); if (say) { setToast("Saved"); setTimeout(() => setToast(""), 1800); } } catch (e) { setSaved("local"); }
+    try { localStorage.setItem(KEY, JSON.stringify({ v: 2, slides: latest.current.slides, brand: latest.current.brand, bankSeen: bankSeenOf(KEY, latest.current.slides), bankGone: goneOf(KEY) })); setSaved("saved"); if (say) { setToast("Saved"); setTimeout(() => setToast(""), 1800); } } catch (e) { setSaved("local"); }
   };
-  useEffect(() => () => { try { localStorage.setItem(KEY, JSON.stringify({ v: 2, slides: latest.current.slides, brand: latest.current.brand })); } catch (e) { /* ignore */ } }, [KEY]);
+  useEffect(() => () => { try { localStorage.setItem(KEY, JSON.stringify({ v: 2, slides: latest.current.slides, brand: latest.current.brand, bankSeen: bankSeenOf(KEY, latest.current.slides), bankGone: goneOf(KEY) })); } catch (e) { /* ignore */ } }, [KEY]);
   useEffect(() => {
     const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveNow(true); } };
     window.addEventListener("keydown", k);
@@ -1382,6 +1470,14 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
   const delSlide = () => {
     if (empty) return;
     const next = slides[idx + 1] || slides[idx - 1] || null;
+    if (cur.bankId) {   // a question taken from the bank: forget it, so "Add to course" can put it back later
+      try {
+        const v = JSON.parse(localStorage.getItem(KEY));
+        if (v && !Array.isArray(v)) localStorage.setItem(KEY, JSON.stringify({ ...v, bankSeen: (v.bankSeen || []).filter((i) => i !== cur.bankId), bankGone: [...new Set([...(v.bankGone || []), cur.bankId])] }));
+        const cs = JSON.parse(localStorage.getItem(BANK_COURSES_KEY));
+        if (Array.isArray(cs)) localStorage.setItem(BANK_COURSES_KEY, JSON.stringify(cs.map((c) => (String(c.id) === String(course.id) && Array.isArray(c.bankQuestions) ? { ...c, bankQuestions: c.bankQuestions.filter((b) => b.id !== cur.bankId) } : c))));
+      } catch (er) { /* ignore */ }
+    }
     commit((sl) => sl.filter((x) => x.id !== cur.id));
     setSelId(next ? next.id : null);
     flash("Slide deleted. Press Ctrl+Z to undo");
@@ -1575,7 +1671,8 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
         <StrList label="Answer options" items={cur.options} onChange={(options) => quiet({ options })} onRemove={rmOptEd} min={2} max={5} addLabel="Add option" newText="New option"
           marks={(i) => (multi ? cur.answers.includes(i) : cur.answer === i)} square={multi}
           onMark={(i) => (multi ? upd({ answers: cur.answers.includes(i) ? cur.answers.filter((a) => a !== i) : [...cur.answers, i].sort() }) : upd({ answer: i }))} />
-        <small className="pe-hint">{multi ? "Tick every correct answer." : "Tick the one correct answer."}</small>
+        <small className="pe-hint">{multi ? "Tick every correct answer." : cur.dnd ? "Tick the correct option, or drag it into the answer box on the slide." : "Tick the one correct answer."}</small>
+        {!multi && <Switch on={!!cur.dnd} set={(v) => upd({ dnd: v })} t="Drag & drop" d="Learners drag the right option into the answer box" />}
         {feedback}{quizOpts}</>); break;
     }
     case "tf":
