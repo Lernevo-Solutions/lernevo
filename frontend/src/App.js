@@ -58,6 +58,7 @@ import JobCode from "./components/jobcode";
 import Organizations from "./components/Organizations";
 import RolesStart from "./components/RolesStart";
 import UserAssignments from "./components/UserAssignments";
+import PermissionsPage from "./components/PermissionsPage";
 import AdminDashboardContent from "./components/AdminDashboardContent";
 import Timesheet from "./components/Timesheet";
 import AdminLayout from "./components/Adminlayout";
@@ -77,6 +78,18 @@ import HomePageStudio from "./components/studio/HomePageStudio";
 import TemplatesPage from "./components/studio/TemplatesPage";
 import QuestionBank from "./components/studio/QuestionBank";
 import { CertificateEditor } from "./components/studio/Certificate";
+import { PermissionsProvider, useHasPermission } from "./components/permissionSystem";
+
+function PermissionRoute({ permission, children }) {
+  const allowed = useHasPermission(permission);
+  return allowed ? children : <Navigate to="/admin-dashboard" replace />;
+}
+
+function TimesheetPermissionRoute({ children }) {
+  const location = useLocation();
+  const permission = new URLSearchParams(location.search).get("tab") === "timesheet" ? "timesheets.view" : "scheduler.view";
+  return <PermissionRoute permission={permission}>{children}</PermissionRoute>;
+}
 
 const AppLayout = () => {
   const location = useLocation();
@@ -257,25 +270,26 @@ const AppLayout = () => {
           element={<Navigate to="/skill-gap-analyzer" replace />}
         />
         <Route path="/skilldashboard" element={<SkilDashboard />} />
-        <Route path="/job" element={<JobCode />} />
-        <Route path="/organizations" element={<Organizations />} />
-        <Route path="/roles-assistants" element={<AdminLayout><RolesStart /></AdminLayout>} />
-        <Route path="/user-assignments" element={<UserAssignments />} />
+        <Route path="/job" element={<PermissionRoute permission="job_codes.view"><JobCode /></PermissionRoute>} />
+        <Route path="/organizations" element={<PermissionRoute permission="organizations.view"><Organizations /></PermissionRoute>} />
+        <Route path="/roles-assistants" element={<PermissionRoute permission="roles.view"><AdminLayout><RolesStart /></AdminLayout></PermissionRoute>} />
+        <Route path="/user-assignments" element={<PermissionRoute permission="user_assignments.view"><UserAssignments /></PermissionRoute>} />
+        <Route path="/permissions" element={<PermissionRoute permission="permissions.view"><AdminLayout><PermissionsPage /></AdminLayout></PermissionRoute>} />
         <Route path="/admin-dashboard" element={<AdminDashboardContent />} />
-        <Route
+          <Route
           path="/timesheet"
           element={
-            <AdminLayout>
-              <Timesheet />
-            </AdminLayout>
+            <TimesheetPermissionRoute><AdminLayout><Timesheet /></AdminLayout></TimesheetPermissionRoute>
           }
         />
 <Route
           path="/document"
           element={
+            <PermissionRoute permission="compliance_documents.view">
             <AdminLayout>
               <Document />
             </AdminLayout>
+            </PermissionRoute>
           }
         />
         <Route
@@ -297,19 +311,21 @@ const AppLayout = () => {
            <Route
           path="/leave-permission"
           element={
+            <PermissionRoute permission="leave.view">
             <AdminLayout>
               <Leavepermission />
             </AdminLayout>
+            </PermissionRoute>
           }
         />
-<Route path="/performance" element={ <AdminLayout><Performance /></AdminLayout> } />
-    <Route path="/payslip" element={ <AdminLayout><Payslip /></AdminLayout> } />   
-    <Route path="/jobportal" element={ <AdminLayout><Jobportal /></AdminLayout> } />
-    <Route path="/goals" element={ <AdminLayout><GoalsReview /></AdminLayout> } />
-    <Route path="/onboarding" element={ <AdminLayout><Onboarding /></AdminLayout> } />
-    <Route path="/offboarding" element={ <AdminLayout><Offboarding /></AdminLayout> } />
-    <Route path="/hrreport" element={ <AdminLayout><Hrreport /></AdminLayout> } />
-    <Route path="/users" element={ <AdminLayout><Userscreation /></AdminLayout> } />
+<Route path="/performance" element={<PermissionRoute permission="performance.view"><AdminLayout><Performance /></AdminLayout></PermissionRoute>} />
+    <Route path="/payslip" element={<PermissionRoute permission="payslips.view"><AdminLayout><Payslip /></AdminLayout></PermissionRoute>} />
+    <Route path="/jobportal" element={<PermissionRoute permission="job_portal.view"><AdminLayout><Jobportal /></AdminLayout></PermissionRoute>} />
+    <Route path="/goals" element={<PermissionRoute permission="goals.view"><AdminLayout><GoalsReview /></AdminLayout></PermissionRoute>} />
+    <Route path="/onboarding" element={<PermissionRoute permission="onboarding.view"><AdminLayout><Onboarding /></AdminLayout></PermissionRoute>} />
+    <Route path="/offboarding" element={<PermissionRoute permission="offboarding.view"><AdminLayout><Offboarding /></AdminLayout></PermissionRoute>} />
+    <Route path="/hrreport" element={<PermissionRoute permission="hr_reports.view"><AdminLayout><Hrreport /></AdminLayout></PermissionRoute>} />
+    <Route path="/users" element={<PermissionRoute permission="users.view"><AdminLayout><Userscreation /></AdminLayout></PermissionRoute>} />
     
           {/* Home Page */}
           <Route
@@ -365,7 +381,7 @@ function App() {
 
   return (
     <Router>
-      <AppLayout />
+      <PermissionsProvider><AppLayout /></PermissionsProvider>
     </Router>
   );
 }

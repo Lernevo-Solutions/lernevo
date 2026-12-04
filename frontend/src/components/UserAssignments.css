@@ -502,3 +502,4 @@
   from { transform: translateY(20px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
+.ua-section-tabs{display:flex;gap:6px;margin:0 0 16px;border-bottom:1px solid #e4eaf3}.ua-section-tabs button{display:inline-flex;align-items:center;gap:7px;border:0;border-bottom:2px solid transparent;padding:10px 14px;background:transparent;color:#61718d;font-size:13px;font-weight:650;cursor:pointer}.ua-section-tabs button.active{border-bottom-color:#2867dc;color:#195bd0}.ua-embedded .rs-page{padding:0 0 24px}

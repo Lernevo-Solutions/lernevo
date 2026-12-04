@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { usePermissionSystem, getRolesForOrganization } from "./permissionSystem";
 import {
   ChevronDown,
   LayoutGrid,
@@ -49,7 +50,7 @@ export const ROUTE_MAP = {
   "User Assignments": "/user-assignments",
   Organizations: "/organizations",
   "Job Codes": "/job",
-  "Roles & Assistants": "/roles-assistants",
+  "Permissions": "/permissions",
   // Timesheet section: Scheduler is the first page. /timesheet with no ?tab= also opens the Scheduler.
   Scheduler: "/timesheet?tab=scheduler",
   Timesheets: "/timesheet?tab=timesheet",
@@ -91,7 +92,7 @@ export const NAV_SECTIONS = [
       { icon: Users, label: "Users" },
       { icon: UserCog, label: "User Assignments" },
       { icon: Briefcase, label: "Job Codes" },
-      { icon: UserCog, label: "Roles & Assistants" },
+      { icon: UserCog, label: "Permissions" },
     ],
   },
   {
@@ -179,9 +180,10 @@ const itemId = (section, item) => `${section.label}::${item.label}`;
 // an item can carry its own path; otherwise it uses ROUTE_MAP
 const itemPath = (item) => item.path || ROUTE_MAP[item.label];
 
-export default function Sidebar() {
+export default function Sidebar({ onModuleSelect }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { organization, hasPermission } = usePermissionSystem();
 
   const [active, setActive] = useState("Overview::Dashboard");
   // role is remembered so the Timesheet / Scheduler page can follow it (Employee sees only own plans)
@@ -201,7 +203,18 @@ export default function Sidebar() {
     try { sessionStorage.setItem("lv-open-sections", JSON.stringify(openSections)); } catch (err) { /* ignore */ }
   }, [openSections]);
 
-  const roles = ["Super Admin", "Org Admin", "Manager", "Employee"];
+  const roles = ["Super Admin", "Org Admin", "Manager", "Employee", ...getRolesForOrganization(organization).map((item) => item.name)];
+  const sidebarPermission = (section, label) => {
+    if (section.label.trim() === "Organization & People") {
+      const keys = { Organizations: "organizations.view", Users: "users.view", "User Assignments": "user_assignments.view", "Job Codes": "job_codes.view", Permissions: "permissions.view" };
+      return keys[label] ? hasPermission(keys[label]) : true;
+    }
+    if (section.label === "HR Operations") {
+      const keys = { Scheduler: "scheduler.view", Timesheets: "timesheets.view", "Leave and Permissions": "leave.view", Payslips: "payslips.view", "Compliance Documents": "compliance_documents.view", "Performance Review": "performance.view", "Goals Review": "goals.view", "Job Portal": "job_portal.view", Onboarding: "onboarding.view", Offboarding: "offboarding.view", "HR Reports": "hr_reports.view", Settings: "settings.view" };
+      return keys[label] ? hasPermission(keys[label]) : true;
+    }
+    return true;
+  };
 
   // Keep the highlighted item in sync with the current URL
   useEffect(() => {
@@ -225,6 +238,7 @@ export default function Sidebar() {
 
   const handleItemClick = (section, item) => {
     setActive(itemId(section, item));
+    if (onModuleSelect?.(item.label, itemPath(item)) === true) return;
     const path = itemPath(item);
     if (path) {
       navigate(path);
@@ -564,6 +578,7 @@ export default function Sidebar() {
               <div className="lv-section-items" data-open={isOpen}>
                 {section.items
                   .filter((item) => !(role === "Employee" && item.label === "Timesheets"))
+                  .filter((item) => sidebarPermission(section, item.label))
                   .map((item) => {
                     const Icon = item.icon;
                     const isActive = active === itemId(section, item);

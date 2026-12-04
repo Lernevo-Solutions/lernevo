@@ -594,7 +594,7 @@
 .orgs-back-btn:hover { color: var(--text); background: #f2f4f7; }
 .orgs-current-org { padding: 8px 12px; border-radius: 999px; background: var(--blue-tint); color: var(--blue-icon); font-size: 12.5px; font-weight: 600; }
 .orgs-workspace-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
-.orgs-workspace-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; }
+.orgs-workspace-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
 .orgs-module-nav, .orgs-module-content { border: 1px solid var(--border); border-radius: 14px; background: #fff; }
 .orgs-module-nav { padding: 12px; }
 .orgs-nav-label { padding: 8px 10px 10px; color: var(--text-faint); font-size: 10px; font-weight: 700; letter-spacing: .08em; }
@@ -624,7 +624,7 @@
   .orgs-module-nav { grid-template-columns: 1fr; }
 }
 
-/* The organization workspace replaces the global app chrome while it is open. */
+/* The Organizations route shares the standard application chrome. */
 .orgs-shell { display: flex; min-width: 0; min-height: 100vh; }
 .orgs-shell-main { position: relative; flex: 1 1 auto; min-width: 0; height: 100vh; overflow-y: auto; padding-top: 64px; }
 .orgs-shell-workspace { width: 100%; height: 100vh; min-height: 100vh; overflow: hidden; }
@@ -644,7 +644,7 @@
 .orgs-shell-main-workspace .orgs-workspace { width: 100%; min-height: 100vh; }
 .orgs-shell-main-workspace .orgs-workspace-topline { min-height: 48px; margin-bottom: 0; padding: 8px 18px; }
 .orgs-shell-main-workspace .orgs-workspace-heading { margin: 0 18px 12px; }
-.orgs-shell-main-workspace .orgs-workspace-layout { grid-template-columns: 218px minmax(0, 1fr); gap: 12px; width: 100%; }
+.orgs-shell-main-workspace .orgs-workspace-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; }
 .orgs-shell-main-workspace .orgs-module-nav { position: sticky; top: 12px; height: fit-content; max-height: calc(100vh - 24px); padding-bottom: 6px; overflow-y: auto; }
 .orgs-shell-main-workspace .orgs-module-nav { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .orgs-shell-main-workspace .orgs-module-content { width: 100%; padding: 16px 18px 20px 6px; }

@@ -1,0 +1,164 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useOrganizations } from "./Orgstore";
+
+const PERMISSION_STORAGE_PREFIX = "lernevo:iam-permissions:v1:";
+const ACTIVE_ORGANIZATION_KEY = "lv-permissions-active-organization";
+const PERMISSIONS_CHANGED_EVENT = "lv-permissions";
+
+const organizationKey = (organization) => String(organization?.id || String(organization?.name || "demo-organization").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "demo-organization");
+const organizationStorageKey = (organization) => `${PERMISSION_STORAGE_PREFIX}${encodeURIComponent(organizationKey(organization))}`;
+const roleKeyFromName = (name) => String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+const makePermissions = (prefix, actions) => actions.map(([id, label]) => ({ key: `${prefix}.${id}`, label }));
+const definition = (id, label, section, actions, route) => ({ id, label, section, route, permissions: makePermissions(id, actions) });
+
+export const PERMISSION_SECTIONS = [
+  {
+    id: "organization-people", label: "Organization & People", modules: [
+      definition("organizations", "Organizations", "organization-people", [["view", "View organizations"], ["create", "Create organizations"], ["update", "Update organization details"], ["delete", "Delete organizations"], ["status.change", "Change organization status"], ["employees.view", "View employee directory"], ["employees.create", "Add organization employees"], ["records.manage", "Manage organization workspace records"]], "/organizations"),
+      definition("users", "Users", "organization-people", [["view", "View users"], ["create", "Create users"], ["update", "Update users"], ["delete", "Delete users"], ["status.change", "Change user status"]], "/users"),
+      definition("user_assignments", "User Assignments", "organization-people", [["view", "View user assignments"], ["create", "Create assignments"], ["update", "Update assignments"], ["delete", "Delete assignments"], ["import", "Import assignments"], ["export", "Export assignments"]], "/user-assignments"),
+      definition("job_codes", "Job Codes", "organization-people", [["view", "View job codes"], ["create", "Create job codes"], ["update", "Update job codes"], ["delete", "Delete job codes"], ["status.change", "Change job code status"]], "/job"),
+      definition("roles", "Roles & Responsibilities", "organization-people", [["view", "View roles"], ["create", "Create custom roles"], ["update", "Update custom roles"], ["delete", "Delete custom roles"], ["assignments.manage", "Manage support assignments"]], "/roles-assistants"),
+      definition("permissions", "Permissions", "organization-people", [["view", "View permission settings"], ["configure", "Configure role permissions"], ["reset", "Reset role permissions"]], "/permissions"),
+    ],
+  },
+  {
+    id: "hr-operations", label: "HR Operations", modules: [
+      definition("scheduler", "Scheduler", "hr-operations", [["view", "View schedules"], ["teams.create", "Create teams"], ["teams.update", "Update teams"], ["teams.delete", "Delete teams"], ["managers.create", "Create managers"], ["managers.update", "Update managers"], ["managers.delete", "Delete managers"], ["schedule.create", "Create schedule entries"], ["schedule.update", "Update schedule entries"], ["schedule.delete", "Delete schedule entries"], ["export", "Export schedules"]], "/timesheet?tab=scheduler"),
+      definition("timesheets", "Timesheets", "hr-operations", [["view", "View timesheets"], ["create", "Create timesheet entries"], ["update", "Update timesheet entries"], ["delete", "Delete timesheet entries"], ["approve", "Approve timesheets"], ["reject", "Reject timesheets"], ["export", "Export timesheets"]], "/timesheet?tab=timesheet"),
+      definition("leave", "Leave and Permissions", "hr-operations", [["view", "View leave requests"], ["create", "Create leave requests"], ["update", "Update leave requests"], ["delete", "Delete leave requests"], ["approve", "Approve leave requests"], ["reject", "Reject leave requests"], ["export", "Export leave records"]], "/leave-permission"),
+      definition("payslips", "Payslips", "hr-operations", [["view", "View payslips"], ["generate", "Generate payslips"], ["update", "Update payslips"], ["delete", "Delete payslips"], ["approve", "Approve payslips"], ["download", "Download payslips"], ["export", "Export payslips"]], "/payslip"),
+      definition("compliance_documents", "Compliance Documents", "hr-operations", [["view", "View compliance documents"], ["upload", "Upload documents"], ["update", "Update documents"], ["delete", "Delete documents"], ["approve", "Approve documents"], ["download", "Download documents"]], "/document"),
+      definition("performance", "Performance Review", "hr-operations", [["view", "View performance reviews"], ["create", "Create reviews"], ["update", "Update reviews"], ["delete", "Delete reviews"], ["approve", "Approve reviews"], ["export", "Export reviews"]], "/performance"),
+      definition("goals", "Goals Review", "hr-operations", [["view", "View goals"], ["create", "Create goals"], ["update", "Update goals"], ["delete", "Delete goals"], ["approve", "Approve goals"], ["export", "Export goals"]], "/goals"),
+      definition("job_portal", "Job Portal", "hr-operations", [["view", "View job portal"], ["create", "Create job postings"], ["update", "Update job postings"], ["delete", "Delete job postings"], ["publish", "Publish job postings"], ["applicants.update", "Update applicant status"], ["export", "Export applicants"]], "/jobportal"),
+      definition("onboarding", "Onboarding", "hr-operations", [["view", "View onboarding"], ["create", "Create onboarding records"], ["update", "Update onboarding records and tasks"], ["delete", "Delete onboarding records"], ["documents.manage", "Manage onboarding documents"], ["orientation.manage", "Manage orientations"], ["messages.send", "Send onboarding messages"]], "/onboarding"),
+      definition("offboarding", "Offboarding", "hr-operations", [["view", "View offboarding"], ["create", "Create offboarding records"], ["update", "Update offboarding records"], ["delete", "Delete offboarding records"], ["relieve", "Mark employees as relieved"], ["reopen", "Reopen offboarding"], ["settlement.update", "Update final settlements"]], "/offboarding"),
+      definition("hr_reports", "HR Reports", "hr-operations", [["view", "View HR reports"], ["export", "Export reports"], ["print", "Print reports"]], "/hrreport"),
+      definition("settings", "Settings", "hr-operations", [["view", "View settings"], ["update", "Update settings"]], "/settings"),
+    ],
+  },
+];
+
+export const ALL_PERMISSION_MODULES = PERMISSION_SECTIONS.flatMap((section) => section.modules);
+const ALL_PERMISSION_KEYS = ALL_PERMISSION_MODULES.flatMap((module) => module.permissions.map(({ key }) => key));
+const roleDefaults = {
+  "super-admin": ALL_PERMISSION_KEYS,
+  "organization-admin": ALL_PERMISSION_KEYS,
+  "org-admin": ALL_PERMISSION_KEYS,
+  manager: ["scheduler.view", "timesheets.view", "timesheets.approve", "user_assignments.view"],
+  employee: [],
+};
+
+export function readOrganizationPermissions(organization) {
+  try { return JSON.parse(localStorage.getItem(organizationStorageKey(organization)) || "{}"); }
+  catch { return {}; }
+}
+
+export function getRolesForOrganization(organization) {
+  const key = `lernevo:roles-assistants:v1:${encodeURIComponent(organizationKey(organization))}`;
+  try {
+    const data = JSON.parse(localStorage.getItem(key) || "{}");
+    return Array.isArray(data.roles) ? data.roles : [];
+  } catch { return []; }
+}
+
+function identityForRole(roleName, organization) {
+  const normalized = roleKeyFromName(roleName);
+  const aliases = { "super-admin": "system-super", "organization-admin": "system-org", "org-admin": "system-org", manager: "system-manager", employee: "system-employee" };
+  if (aliases[normalized]) return aliases[normalized];
+  return getRolesForOrganization(organization).find((role) => roleKeyFromName(role.name) === normalized)?.id || normalized;
+}
+
+function getEffectivePermissions(roleId, roleName, stored) {
+  const roleKey = roleKeyFromName(roleName);
+  const defaults = roleDefaults[roleKey] || [];
+  const overrides = stored?.[roleId];
+  if (!overrides || typeof overrides !== "object") return new Set(defaults);
+  return new Set(ALL_PERMISSION_KEYS.filter((key) => overrides[key] === true));
+}
+
+const PermissionContext = createContext(null);
+
+export function PermissionsProvider({ children }) {
+  const [organizations] = useOrganizations();
+  const [revision, setRevision] = useState(0);
+  const [roleName, setRoleName] = useState(() => {
+    try { return localStorage.getItem("lv-role") || "Super Admin"; } catch { return "Super Admin"; }
+  });
+  const [organizationId, setOrganizationId] = useState(() => {
+    try { return localStorage.getItem(ACTIVE_ORGANIZATION_KEY) || ""; } catch { return ""; }
+  });
+  const organization = organizations.find((item) => organizationKey(item) === organizationId) || organizations[0] || null;
+  const currentOrganizationId = organization ? organizationKey(organization) : "demo-organization";
+  const roleId = identityForRole(roleName, organization);
+  const stored = useMemo(() => readOrganizationPermissions(organization), [organization, revision]);
+  const permissions = useMemo(() => getEffectivePermissions(roleId, roleName, stored), [roleId, roleName, stored]);
+
+  useEffect(() => {
+    const syncRole = () => {
+      try { setRoleName(localStorage.getItem("lv-role") || "Super Admin"); } catch { setRoleName("Super Admin"); }
+    };
+    const refresh = () => setRevision((value) => value + 1);
+    window.addEventListener("lv-role", syncRole);
+    window.addEventListener("storage", syncRole);
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener("lv-role", syncRole);
+      window.removeEventListener("storage", syncRole);
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
+
+  const setActiveOrganization = useCallback((nextOrganization) => {
+    const nextId = typeof nextOrganization === "string" ? nextOrganization : organizationKey(nextOrganization);
+    try { localStorage.setItem(ACTIVE_ORGANIZATION_KEY, nextId); } catch { /* browser storage may be unavailable */ }
+    setOrganizationId(nextId);
+    window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
+  }, []);
+  const hasPermission = useCallback((permissionKey) => permissions.has(permissionKey), [permissions]);
+  const saveRolePermissions = useCallback((targetRoleId, nextPermissions) => {
+    const next = { ...readOrganizationPermissions(organization), [targetRoleId]: nextPermissions };
+    try { localStorage.setItem(organizationStorageKey(organization), JSON.stringify(next)); } catch { /* browser storage may be unavailable */ }
+    setRevision((value) => value + 1);
+    window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
+  }, [organization]);
+  const resetRolePermissions = useCallback((targetRoleId) => {
+    const next = readOrganizationPermissions(organization);
+    delete next[targetRoleId];
+    try { localStorage.setItem(organizationStorageKey(organization), JSON.stringify(next)); } catch { /* browser storage may be unavailable */ }
+    setRevision((value) => value + 1);
+    window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
+  }, [organization]);
+
+  const value = useMemo(() => ({
+    roleName, roleId, organization, organizations, organizationId: currentOrganizationId, setActiveOrganization,
+    hasPermission, saveRolePermissions, resetRolePermissions, revision,
+  }), [roleName, roleId, organization, organizations, currentOrganizationId, setActiveOrganization, hasPermission, saveRolePermissions, resetRolePermissions, revision]);
+  return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
+}
+
+export function usePermissionSystem() {
+  const context = useContext(PermissionContext);
+  if (!context) throw new Error("usePermissionSystem must be used inside PermissionsProvider");
+  return context;
+}
+
+export function useHasPermission(permissionKey) {
+  return usePermissionSystem().hasPermission(permissionKey);
+}
+
+export function PermissionGate({ permission, children, fallback = null }) {
+  return useHasPermission(permission) ? children : fallback;
+}
+
+export function getDefaultPermissionKeys(roleName) {
+  return [...(roleDefaults[roleKeyFromName(roleName)] || [])];
+}
+
+export function notifyPermissionsChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
+}

@@ -4,6 +4,7 @@ import {
   EyeOff, ShieldAlert, ChevronLeft, ChevronRight, Plus,
 } from "lucide-react";
 import { useOrganizations, useUsers } from "./Orgstore";
+import { usePermissionSystem } from "./permissionSystem";
 import { API_BASE_URL } from "../config";
 import "./Usercreation.css";
 
@@ -84,20 +85,6 @@ const EMPTY_FORM = {
   password: "", status: "Active", sendEmail: true, code: "",
 };
 
-// Same place Topbar reads the logged-in user from
-function readRole() {
-  try {
-    const raw = localStorage.getItem("lernevo_user") || localStorage.getItem("user");
-    if (raw) {
-      const u = JSON.parse(raw);
-      return u.role || u.user_role || "";
-    }
-    return localStorage.getItem("role") || localStorage.getItem("user_role") || "";
-  } catch (err) {
-    return "";
-  }
-}
-
 // 12-char temporary password (letters + digits + symbol, no look-alike characters)
 function generatePassword() {
   const sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnpqrstuvwxyz", "23456789", "@#$%&*!"];
@@ -115,16 +102,12 @@ function generatePassword() {
 const initialsOf = (name) =>
   name.split(" ").filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
-export default function UserCreation() {
+export default function UserCreation({ organizationFilter = "" } = {}) {
+  const { hasPermission } = usePermissionSystem();
   const [users, setUsers] = useUsers();
   const [organizations] = useOrganizations();
 
-  const roleRaw = readRole();
-  const roleKey = String(roleRaw).replace(/[\s-]+/g, "_").toUpperCase();
-  // Super Admin and Admin can open this page / create users.
-  // (If the role can't be read at all we don't block, same as before.)
-  const CAN_MANAGE_USERS = ["SUPER_ADMIN", "ADMIN"];
-  const canManageUsers = !roleRaw || CAN_MANAGE_USERS.includes(roleKey);
+  const canViewUsers = hasPermission("users.view");
 
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("All");
@@ -152,19 +135,20 @@ export default function UserCreation() {
   };
 
   const activeOrgs = useMemo(
-    () => organizations.filter((o) => o.status === "Active"),
-    [organizations]
+    () => organizations.filter((o) => o.status === "Active" && (!organizationFilter || o.name === organizationFilter)),
+    [organizations, organizationFilter]
   );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return users.filter(
       (u) =>
+        (!organizationFilter || u.organization === organizationFilter) &&
         (!q || `${u.name} ${u.email} ${u.code} ${u.organization} ${u.department}`.toLowerCase().includes(q)) &&
         (roleFilter === "All" || u.role === roleFilter) &&
         (statusFilter === "All" || u.status === statusFilter)
     );
-  }, [users, query, roleFilter, statusFilter]);
+  }, [users, query, roleFilter, statusFilter, organizationFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -172,10 +156,12 @@ export default function UserCreation() {
 
   const closeModal = () => { setModal(null); setForm(EMPTY_FORM); setErrors({}); setShowPwd(false); setCopied(false); setApiError(""); setSending(false); setRenameMode(false); };
   const openAdd = () => {
-    setForm({ ...EMPTY_FORM, password: generatePassword() });
+    if (!hasPermission("users.create")) return;
+    setForm({ ...EMPTY_FORM, organization: organizationFilter, password: generatePassword() });
     setErrors({}); setShowPwd(true); setModal({ mode: "add" });
   };
   const openEdit = (user) => {
+    if (!hasPermission("users.update")) return;
     setForm({ ...EMPTY_FORM, ...user, password: "", customFields: (user.customFields || []).map((c) => ({ ...c })) });
     setErrors({}); setModal({ mode: "edit", user });
   };
@@ -232,6 +218,7 @@ export default function UserCreation() {
 
   const handleSave = async (ev) => {
     ev.preventDefault();
+    if (modal?.mode === "add" ? !hasPermission("users.create") : !hasPermission("users.update")) return;
     if (sending || !validate()) return;
     const clean = {
       name: form.name.trim(), email: form.email.trim(), phone: form.phone.trim(),
@@ -292,6 +279,7 @@ export default function UserCreation() {
   };
 
   const confirmDelete = () => {
+    if (!hasPermission("users.delete")) return;
     setUsers((list) => list.filter((u) => u.id !== modal.user.id));
     closeModal();
   };
@@ -311,7 +299,7 @@ export default function UserCreation() {
     // Sidebar + Topbar come from <AdminLayout> (see the route in App.js), same as Timesheet / Payslip pages
     <>
       <main className="uc-page">
-          {!canManageUsers ? (
+          {!canViewUsers ? (
             <div className="uc-denied">
               <ShieldAlert size={34} />
               <h2>Access restricted</h2>
@@ -327,9 +315,9 @@ export default function UserCreation() {
                     <p className="uc-subtitle">Create accounts and set the role, organization and department for each user.</p>
                   </div>
                 </div>
-                <button className="uc-add-btn" type="button" onClick={openAdd}>
+                {hasPermission("users.create") && <button className="uc-add-btn" type="button" onClick={openAdd}>
                   <UserPlus size={16} /> Create User
-                </button>
+                </button>}
               </header>
 
               <section className="uc-toolbar">
@@ -390,8 +378,8 @@ export default function UserCreation() {
                           </td>
                           <td className="uc-actions-col">
                             <button className="uc-icon-btn" title="View" onClick={() => setModal({ mode: "view", user: u })}><Eye size={15} /></button>
-                            <button className="uc-icon-btn" title="Edit" onClick={() => openEdit(u)}><Pencil size={15} /></button>
-                            <button className="uc-icon-btn uc-danger" title="Delete" onClick={() => setModal({ mode: "delete", user: u })}><Trash2 size={15} /></button>
+                            {hasPermission("users.update") && <button className="uc-icon-btn" title="Edit" onClick={() => openEdit(u)}><Pencil size={15} /></button>}
+                            {hasPermission("users.delete") && <button className="uc-icon-btn uc-danger" title="Delete" onClick={() => setModal({ mode: "delete", user: u })}><Trash2 size={15} /></button>}
                           </td>
                         </tr>
                       ))
@@ -469,7 +457,7 @@ export default function UserCreation() {
                 </div>
                 <div className="uc-field">
                   <FieldLabel id="uc-status" k="status" labels={labels} onRename={setLabel} rename={renameMode} />
-                  <select id="uc-status" value={form.status} onChange={(e) => setField("status", e.target.value)}>
+                  <select id="uc-status" value={form.status} disabled={!hasPermission("users.status.change")} onChange={(e) => setField("status", e.target.value)}>
                     <option>Active</option><option>Inactive</option>
                   </select>
                 </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { usePermissionSystem } from "./permissionSystem";
 import "./Scheduler.css";
 
 /* =====================================================================
@@ -316,7 +317,7 @@ function Pager({ page, total, size = PAGE_SIZE, label, onPage, compact }) {
 /* ---------------------------------------------------------------------
    Plan popup (super admin): create for a person / whole team, or edit
    --------------------------------------------------------------------- */
-function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose }) {
+function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose, canCreate, canUpdate, canDelete }) {
   const editing = Boolean(plan);
   const [target, setTarget] = useState(
     editing ? `e:${plan.empId}` : prefill && prefill.empId ? `e:${prefill.empId}` : people[0] ? `e:${people[0].id}` : ""
@@ -333,6 +334,7 @@ function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose }) 
 
   const submit = (ev) => {
     ev.preventDefault();
+    if (editing ? !canUpdate : !canCreate) return;
     if (!target) return setErr("Choose who this plan is for.");
     if (!title.trim()) return setErr("Give the plan a title.");
     if (!date) return setErr("Pick a date.");
@@ -395,8 +397,8 @@ function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose }) 
         {err && <p className="sc-err" role="alert">{err}</p>}
 
         <div className="sc-actions">
-          {editing && !confirmDel && <button type="button" className="sc-btn sc-btn--danger" onClick={() => setConfirmDel(true)}>Delete</button>}
-          {editing && confirmDel && (
+          {editing && canDelete && !confirmDel && <button type="button" className="sc-btn sc-btn--danger" onClick={() => setConfirmDel(true)}>Delete</button>}
+          {editing && canDelete && confirmDel && (
             <>
               <button type="button" className="sc-btn sc-btn--danger sc-btn--solid" onClick={() => onDelete(plan)}>Yes, delete</button>
               <button type="button" className="sc-btn" onClick={() => setConfirmDel(false)}>Keep</button>
@@ -404,7 +406,7 @@ function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose }) 
           )}
           <span className="sc-spacer" />
           <button type="button" className="sc-btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="sc-btn sc-btn--pri">{editing ? "Save changes" : "Give plan"}</button>
+          {(editing ? canUpdate : canCreate) && <button type="submit" className="sc-btn sc-btn--pri">{editing ? "Save changes" : "Give plan"}</button>}
         </div>
       </form>
     </div>
@@ -414,7 +416,7 @@ function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose }) 
 /* ---------------------------------------------------------------------
    Day popup (super admin): everything planned for one person on one day
    --------------------------------------------------------------------- */
-function DayModal({ emp, date, items, onEdit, onAdd, onClose }) {
+function DayModal({ emp, date, items, onEdit, onAdd, onClose, canEdit, canCreate }) {
   useEscape(onClose);
   const mins = items.reduce((a, p) => a + toMin(p.end) - toMin(p.start), 0);
   const hrs = `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ""}`;
@@ -434,7 +436,7 @@ function DayModal({ emp, date, items, onEdit, onAdd, onClose }) {
         <ul className="sc-dm-list">
           {items.map((p) => (
             <li key={p.id}>
-              <button type="button" className={`sc-dm-item sc-t-${p.type}`} onClick={() => onEdit(p)}>
+              <button type="button" disabled={!canEdit} className={`sc-dm-item sc-t-${p.type}`} onClick={() => onEdit(p)}>
                 <span className="sc-time"><b>{clock(p.start)}</b><small>{clock(p.end)}</small></span>
                 <span className="sc-body">
                   <b>{PLAN_TYPES[p.type].icon} {p.title}</b>
@@ -449,7 +451,7 @@ function DayModal({ emp, date, items, onEdit, onAdd, onClose }) {
         <div className="sc-actions">
           <span className="sc-spacer" />
           <button type="button" className="sc-btn" onClick={onClose}>Close</button>
-          <button type="button" className="sc-btn sc-btn--pri" onClick={onAdd}>＋ Add plan</button>
+          {canCreate && <button type="button" className="sc-btn sc-btn--pri" onClick={onAdd}>＋ Add plan</button>}
         </div>
       </div>
     </div>
@@ -459,7 +461,7 @@ function DayModal({ emp, date, items, onEdit, onAdd, onClose }) {
 /* ---------------------------------------------------------------------
    Team popup (super admin): create or edit a team and pick its people
    --------------------------------------------------------------------- */
-export function TeamModal({ team, people, teams, onSave, onDelete, onClose }) {
+export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canCreate = true, canUpdate = true, canDelete = true }) {
   const editing = Boolean(team);
   const [name, setName] = useState((team && team.name) || "");
   const [lead, setLead] = useState(team && team.lead != null ? String(team.lead) : "");
@@ -502,6 +504,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose }) {
 
   const submit = (ev) => {
     ev.preventDefault();
+    if (editing ? !canUpdate : !canCreate) return;
     const nm = name.trim();
     if (!nm) return setErr("Give the team a name.");
     if (teams.some((t) => t.name.toLowerCase() === nm.toLowerCase() && (!team || t.id !== team.id))) return setErr("A team with this name already exists.");
@@ -537,7 +540,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose }) {
         <div className="sc-f">
           <span className="sc-mhead">
             <span>Members <b className="sc-count">{new Set([...members, ...(lead ? [Number(lead)] : [])]).size} selected</b></span>
-            <button type="button" className="sc-btn sc-btn--sm sc-addm" onClick={() => { setAdding((v) => !v); setAddErr(""); }} aria-expanded={adding}>{adding ? "× Close" : "＋ New member"}</button>
+            {(editing ? canUpdate : canCreate) && <button type="button" className="sc-btn sc-btn--sm sc-addm" onClick={() => { setAdding((v) => !v); setAddErr(""); }} aria-expanded={adding}>{adding ? "× Close" : "＋ New member"}</button>}
           </span>
 
           {adding && (
@@ -585,8 +588,8 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose }) {
         {err && <p className="sc-err" role="alert">{err}</p>}
 
         <div className="sc-actions">
-          {editing && !confirmDel && <button type="button" className="sc-btn sc-btn--danger" onClick={() => setConfirmDel(true)}>Delete team</button>}
-          {editing && confirmDel && (
+          {editing && canDelete && !confirmDel && <button type="button" className="sc-btn sc-btn--danger" onClick={() => setConfirmDel(true)}>Delete team</button>}
+          {editing && canDelete && confirmDel && (
             <>
               <button type="button" className="sc-btn sc-btn--danger sc-btn--solid" onClick={() => onDelete(team.id)}>Yes, delete</button>
               <button type="button" className="sc-btn" onClick={() => setConfirmDel(false)}>Keep</button>
@@ -594,7 +597,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose }) {
           )}
           <span className="sc-spacer" />
           <button type="button" className="sc-btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="sc-btn sc-btn--pri">{editing ? "Save team" : "Create team"}</button>
+          {(editing ? canUpdate : canCreate) && <button type="submit" className="sc-btn sc-btn--pri">{editing ? "Save team" : "Create team"}</button>}
         </div>
       </form>
     </div>
@@ -615,7 +618,7 @@ const seedManagers = (teams) => {
   return b.teamIds.length ? [a, b] : [a];
 };
 
-export function ManagerModal({ manager, teams, people, managers, onSave, onDelete, onClose }) {
+export function ManagerModal({ manager, teams, people, managers, onSave, onDelete, onClose, canCreate = true, canUpdate = true, canDelete = true }) {
   const editing = Boolean(manager);
   const [name, setName] = useState((manager && manager.name) || "");
   const [picked, setPicked] = useState(() => new Set((manager && manager.teamIds) || []));
@@ -629,6 +632,7 @@ export function ManagerModal({ manager, teams, people, managers, onSave, onDelet
 
   const submit = (ev) => {
     ev.preventDefault();
+    if (editing ? !canUpdate : !canCreate) return;
     const nm = name.trim();
     if (!nm) return setErr("Give the manager a name.");
     if (managers.some((g) => g.name.toLowerCase() === nm.toLowerCase() && (!manager || g.id !== manager.id))) return setErr("A manager with this name already exists.");
@@ -673,8 +677,8 @@ export function ManagerModal({ manager, teams, people, managers, onSave, onDelet
         {err && <p className="sc-err" role="alert">{err}</p>}
 
         <div className="sc-actions">
-          {editing && !confirmDel && <button type="button" className="sc-btn sc-btn--danger" onClick={() => setConfirmDel(true)}>Delete manager</button>}
-          {editing && confirmDel && (
+          {editing && canDelete && !confirmDel && <button type="button" className="sc-btn sc-btn--danger" onClick={() => setConfirmDel(true)}>Delete manager</button>}
+          {editing && canDelete && confirmDel && (
             <>
               <button type="button" className="sc-btn sc-btn--danger sc-btn--solid" onClick={() => onDelete(manager.id)}>Yes, delete</button>
               <button type="button" className="sc-btn" onClick={() => setConfirmDel(false)}>Keep</button>
@@ -682,7 +686,7 @@ export function ManagerModal({ manager, teams, people, managers, onSave, onDelet
           )}
           <span className="sc-spacer" />
           <button type="button" className="sc-btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="sc-btn sc-btn--pri">{editing ? "Save manager" : "Create manager"}</button>
+          {(editing ? canUpdate : canCreate) && <button type="submit" className="sc-btn sc-btn--pri">{editing ? "Save manager" : "Create manager"}</button>}
         </div>
       </form>
     </div>
@@ -692,7 +696,7 @@ export function ManagerModal({ manager, teams, people, managers, onSave, onDelet
 /* ---------------------------------------------------------------------
    Super admin view
    --------------------------------------------------------------------- */
-function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, managers, setManagers }) {
+function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, managers, setManagers, canCreatePlan, canUpdatePlan, canDeletePlan, canCreateTeam, canUpdateTeam, canDeleteTeam, canCreateManager, canUpdateManager, canDeleteManager }) {
   const [teamFilter, setTeamFilter] = useState("all");
   const [q, setQ] = useState("");
   const [view, setView] = useState("board");
@@ -744,6 +748,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
   const activeTeam = teams.find((t) => t.id === teamFilter);
   const hasUnassigned = teams.some((t) => !mgrOfTeam[t.id]);
   const saveManager = ({ id, name, teamIds }) => {
+    if (id ? !canUpdateManager : !canCreateManager) return;
     setMgrs((prev) => {
       const cleaned = prev.map((g) => ({ ...g, teamIds: g.teamIds.filter((t) => !teamIds.includes(t)) }));
       if (id) return cleaned.map((g) => (g.id === id ? { ...g, name, teamIds } : g));
@@ -751,7 +756,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
     });
     setModal(null);
   };
-  const deleteManager = (id) => { setMgrs((prev) => prev.filter((g) => g.id !== id)); if (mgrFilter === id) pickMgr("all"); setModal(null); };
+  const deleteManager = (id) => { if (!canDeleteManager) return; setMgrs((prev) => prev.filter((g) => g.id !== id)); if (mgrFilter === id) pickMgr("all"); setModal(null); };
   const scoped = useMemo(() => inTeam.filter((e) => e.name.toLowerCase().includes(q.trim().toLowerCase())), [inTeam, q]);
   const scopedIds = useMemo(() => new Set(scoped.map((e) => e.id)), [scoped]);
   const empById = useMemo(() => Object.fromEntries(people.map((e) => [e.id, e])), [people]);
@@ -811,7 +816,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
     ].filter(Boolean).join("\n");
     return (
       <button
-        type="button" key={k} className={cls}
+        type="button" key={k} className={cls} disabled={!items.length && !canCreatePlan}
         onClick={() => setModal(items.length ? { day: { empId: e.id, date: k } } : { prefill: { empId: e.id, date: k } })}
         title={tip}
         aria-label={`${e.name}, ${niceDate(k)}: ${items.length ? `${range}. Click to view` : "no plans. Click to add"}`}
@@ -829,6 +834,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
   };
 
   const savePlan = (data, target, existing) => {
+    if (existing ? !canUpdatePlan : !canCreatePlan) return;
     if (existing) {
       setPlans((prev) => prev.map((x) => (x.id === existing.id ? { ...x, ...data, ack: false } : x)));
     } else {
@@ -838,7 +844,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
     }
     setModal(null);
   };
-  const deletePlan = (p) => { setPlans((prev) => prev.filter((x) => x.id !== p.id)); setModal(null); };
+  const deletePlan = (p) => { if (!canDeletePlan) return; setPlans((prev) => prev.filter((x) => x.id !== p.id)); setModal(null); };
 
   const boardPages = Math.max(1, Math.ceil(scoped.length / PAGE_SIZE));
   const pg = Math.min(page, boardPages - 1);
@@ -859,9 +865,9 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
           <p>Plan the work for every team, give it to a person or a whole team, and edit it any time.</p>
         </div>
         <div className="sc-hero-btns">
-          <button type="button" className="sc-hbtn sc-hbtn--solid" onClick={() => setModal({})}>＋ New plan</button>
-          <button type="button" className="sc-hbtn" onClick={() => onTeam(null)}>👥 New team</button>
-          <button type="button" className="sc-hbtn" onClick={() => setModal({ mgr: {} })}>👔 New manager</button>
+          {canCreatePlan && <button type="button" className="sc-hbtn sc-hbtn--solid" onClick={() => setModal({})}>＋ New plan</button>}
+          {canCreateTeam && <button type="button" className="sc-hbtn" onClick={() => onTeam(null)}>👥 New team</button>}
+          {canCreateManager && <button type="button" className="sc-hbtn" onClick={() => setModal({ mgr: {} })}>👔 New manager</button>}
         </div>
       </header>
 
@@ -907,7 +913,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
                         <span className="sc-tic" style={{ "--h": hueOf(g.id) }}>{g.name.slice(0, 2).toUpperCase()}</span>
                         <span className="sc-tt"><b className="sc-mdd-teams">{gt.length ? gt.map((t) => t.name).join(", ") : "No teams yet"}</b><small>{g.name} · {cnt} {cnt === 1 ? "person" : "people"}</small></span>
                       </button>
-                      <button type="button" className="sc-edit" onClick={() => { setMgrOpen(false); setModal({ mgr: { manager: g } }); }} aria-label={`Edit ${g.name}`} title="Edit manager">✎</button>
+                      {canUpdateManager && <button type="button" className="sc-edit" onClick={() => { setMgrOpen(false); setModal({ mgr: { manager: g } }); }} aria-label={`Edit ${g.name}`} title="Edit manager">✎</button>}
                     </div>
                   );
                 })}
@@ -919,7 +925,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
                     </button>
                   </div>
                 )}
-                <button type="button" className="sc-mdd-new" onClick={() => { setMgrOpen(false); setModal({ mgr: {} }); }}>＋ New manager</button>
+                {canCreateManager && <button type="button" className="sc-mdd-new" onClick={() => { setMgrOpen(false); setModal({ mgr: {} }); }}>＋ New manager</button>}
               </div>
             )}
           </div>
@@ -958,12 +964,12 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
                         <span className="sc-tic" style={{ "--h": hueOf(t.id) }}>{t.name.slice(0, 2).toUpperCase()}</span>
                         <span className="sc-tt"><b>{t.name}</b><small>{mem.length} {mem.length === 1 ? "person" : "people"}{lead ? ` · Lead ${lead.name}` : ""}</small></span>
                       </button>
-                      <button type="button" className="sc-edit" onClick={() => { setTeamOpen(false); onTeam(t); }} aria-label={`Edit ${t.name}`} title="Edit team">✎</button>
+                      {canUpdateTeam && <button type="button" className="sc-edit" onClick={() => { setTeamOpen(false); onTeam(t); }} aria-label={`Edit ${t.name}`} title="Edit team">✎</button>}
                     </div>
                   );
                 })}
                 {visTeams.length === 0 && <p className="sc-hint">{teams.length === 0 ? "No teams yet." : "This manager has no teams yet."}</p>}
-                <button type="button" className="sc-mdd-new" onClick={() => { setTeamOpen(false); onTeam(null); }}>＋ New team</button>
+                {canCreateTeam && <button type="button" className="sc-mdd-new" onClick={() => { setTeamOpen(false); onTeam(null); }}>＋ New team</button>}
               </div>
             )}
           </div>
@@ -1065,16 +1071,18 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
         <DayModal
           emp={empById[modal.day.empId]} date={modal.day.date}
           items={byCell[`${modal.day.empId}:${modal.day.date}`] || []}
+          canEdit={canUpdatePlan || canDeletePlan}
+          canCreate={canCreatePlan}
           onEdit={(p) => setModal({ plan: p })}
           onAdd={() => setModal({ prefill: { empId: modal.day.empId, date: modal.day.date } })}
           onClose={() => setModal(null)}
         />
       )}
       {modal && modal.mgr && (
-        <ManagerModal manager={modal.mgr.manager} teams={teams} people={people} managers={mgrs} onSave={saveManager} onDelete={deleteManager} onClose={() => setModal(null)} />
+        <ManagerModal manager={modal.mgr.manager} teams={teams} people={people} managers={mgrs} onSave={saveManager} onDelete={deleteManager} onClose={() => setModal(null)} canCreate={canCreateManager} canUpdate={canUpdateManager} canDelete={canDeleteManager} />
       )}
       {modal && !modal.day && !modal.mgr && (
-        <PlanModal plan={modal.plan} prefill={modal.prefill} people={people} teams={teams} onSave={savePlan} onDelete={deletePlan} onClose={() => setModal(null)} />
+        <PlanModal plan={modal.plan} prefill={modal.prefill} people={people} teams={teams} onSave={savePlan} onDelete={deletePlan} onClose={() => setModal(null)} canCreate={canCreatePlan} canUpdate={canUpdatePlan} canDelete={canDeletePlan} />
       )}
     </div>
   );
@@ -1194,7 +1202,13 @@ function EmployeeScheduler({ me, people, teams, plans, setPlans, onMine, holiday
 }
 
 export default function Scheduler({ role = "superadmin", me, people, teams, plans, setPlans, onTeam, onMine, holidays = HOLIDAYS, managers, setManagers }) {
-  return role === "superadmin"
-    ? <AdminScheduler people={people} teams={teams} plans={plans} setPlans={setPlans} onTeam={onTeam} holidays={holidays} managers={managers} setManagers={setManagers} />
+  const { hasPermission } = usePermissionSystem();
+  const permissions = {
+    canCreatePlan: hasPermission("scheduler.schedule.create"), canUpdatePlan: hasPermission("scheduler.schedule.update"), canDeletePlan: hasPermission("scheduler.schedule.delete"),
+    canCreateTeam: hasPermission("scheduler.teams.create"), canUpdateTeam: hasPermission("scheduler.teams.update"), canDeleteTeam: hasPermission("scheduler.teams.delete"),
+    canCreateManager: hasPermission("scheduler.managers.create"), canUpdateManager: hasPermission("scheduler.managers.update"), canDeleteManager: hasPermission("scheduler.managers.delete"),
+  };
+  return role === "superadmin" || hasPermission("scheduler.view")
+    ? <AdminScheduler people={people} teams={teams} plans={plans} setPlans={setPlans} onTeam={onTeam} holidays={holidays} managers={managers} setManagers={setManagers} {...permissions} />
     : <EmployeeScheduler me={me} people={people} teams={teams} plans={plans} setPlans={setPlans} onMine={onMine} holidays={holidays} />;
 }

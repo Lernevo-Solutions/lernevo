@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import EmployeeTimesheet from "./Employeetimesheet";
 import Scheduler, { TeamModal, seedPlans } from "./Scheduler";
 import { useAssignments, useOrganizations, assignmentsToPeople } from "./Orgstore";
+import { usePermissionSystem } from "./permissionSystem";
 
 /* =====================================================================
    Timesheet — super-admin view for ANY company or team. Shifts, work types,
@@ -261,7 +262,7 @@ function DayCell({ info, day, emp, onOpen }) {
 
 /* Popup with the FULL details of one employee-day. Opens when any day box is clicked.
    Work / missing days can be edited here: clock in, clock out and break. "Work done" is a typed note. */
-function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset }) {
+function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset, canUpdate, canCreate, canApprove }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -272,7 +273,7 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
   const st = statusOf(info);
   const std = info.std != null ? info.std : stdHours(r);
   const isShiftDay = ["work", "scheduled", "missing"].includes(info.type);
-  const canEdit = !locked && (info.type === "work" || info.type === "missing");
+  const canEdit = !locked && (info.type === "missing" ? canCreate : canUpdate) && (info.type === "work" || info.type === "missing");
 
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(null);
@@ -411,7 +412,7 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
         {editing ? (
           <div className="ts-md-acts">
             <button type="button" className="ts-btn" onClick={cancelEdit}>Cancel</button>
-            <button type="button" className="ts-btn ts-btn--pri" onClick={save}>Save changes</button>
+            {canEdit && <button type="button" className="ts-btn ts-btn--pri" onClick={save}>Save changes</button>}
           </div>
         ) : (
           canEdit && (
@@ -426,7 +427,7 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
         {info.type === "work" && info.status === "Pending" && !editing && (
           locked
             ? <p className="ts-md-note">🔒 This week is signed off and locked.</p>
-            : <button type="button" className="ts-btn ts-btn--pri ts-md-act" onClick={() => onApprove(emp, day)}>Approve this day</button>
+            : canApprove && <button type="button" className="ts-btn ts-btn--pri ts-md-act" onClick={() => onApprove(emp, day)}>Approve this day</button>
         )}
       </div>
     </div>
@@ -434,7 +435,7 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
 }
 
 /* One pending day inside the "Approve N days" popup. Edit works right here (no second popup). */
-function ReviewDay({ emp, day, info, onApprove, onSave }) {
+function ReviewDay({ emp, day, info, onApprove, onSave, canUpdate, canApprove }) {
   const r = emp.r;
   const std = info.std != null ? info.std : stdHours(r);
   const brkNow = info.brk != null ? info.brk : r.brk;
@@ -495,12 +496,12 @@ function ReviewDay({ emp, day, info, onApprove, onSave }) {
         {editing ? (
           <>
             <button type="button" className="ts-btn" onClick={cancel}>Cancel</button>
-            <button type="button" className="ts-btn ts-btn--pri" onClick={save}>Save changes</button>
+            {canUpdate && <button type="button" className="ts-btn ts-btn--pri" onClick={save}>Save changes</button>}
           </>
         ) : (
           <>
-            <button type="button" className="ts-btn" onClick={startEdit}>✎ Edit</button>
-            <button type="button" className="ts-btn ts-btn--pri" onClick={() => onApprove(emp, day)}>Approve this day</button>
+            {canUpdate && <button type="button" className="ts-btn" onClick={startEdit}>✎ Edit</button>}
+            {canApprove && <button type="button" className="ts-btn ts-btn--pri" onClick={() => onApprove(emp, day)}>Approve this day</button>}
           </>
         )}
       </div>
@@ -509,7 +510,7 @@ function ReviewDay({ emp, day, info, onApprove, onSave }) {
 }
 
 /* Popup for the "Approve N days" button: every pending day of that employee, same layout as the single-day popup. */
-function ReviewDays({ emp, days, infoOf, onApprove, onApproveAll, onSave, onClose }) {
+function ReviewDays({ emp, days, infoOf, onApprove, onApproveAll, onSave, onClose, canUpdate, canApprove }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -530,11 +531,11 @@ function ReviewDays({ emp, days, infoOf, onApprove, onApproveAll, onSave, onClos
 
         <div className="ts-rv-list">
           {days.map((day) => (
-            <ReviewDay key={keyOf(day)} emp={emp} day={day} info={infoOf(day, emp)} onApprove={onApprove} onSave={onSave} />
+            <ReviewDay key={keyOf(day)} emp={emp} day={day} info={infoOf(day, emp)} onApprove={onApprove} onSave={onSave} canUpdate={canUpdate} canApprove={canApprove} />
           ))}
         </div>
 
-        {days.length > 1 && (
+        {days.length > 1 && canApprove && (
           <button type="button" className="ts-btn ts-btn--pri ts-md-act" onClick={() => onApproveAll(emp)}>
             Approve all {days.length} days
           </button>
@@ -545,7 +546,7 @@ function ReviewDays({ emp, days, infoOf, onApprove, onApproveAll, onSave, onClos
 }
 
 /* ---------- Weekly: one row per employee, one box per day, coverage on top ---------- */
-function WeekView({ list, totals, from, to, infoOf, onPick, onReview, onOpen }) {
+function WeekView({ list, totals, from, to, infoOf, onPick, onReview, onOpen, canApprove }) {
   const days = daysBetween(from, to);
   const locked = to < LOCK_BEFORE;
   const todayKey = keyOf(TODAY);
@@ -606,7 +607,7 @@ function WeekView({ list, totals, from, to, infoOf, onPick, onReview, onOpen }) 
               <div className="ts-tot">
                 <span className="ts-tot-top">
                   <b>{fmt(t.total)}</b><span className="ts-of">of {fmt(target)}</span>
-                  {!locked && t.pending > 0 && (
+                  {!locked && t.pending > 0 && canApprove && (
                     <button className="ts-approve" onClick={() => onReview(e.id)}>
                       Approve {t.pending} {t.pending === 1 ? "day" : "days"}
                     </button>
@@ -790,6 +791,7 @@ const readRole = () => {
 };
 
 export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP001", onAddTimesheet, role: roleProp, tab: tabProp }) {
+  const { hasPermission, setActiveOrganization } = usePermissionSystem();
   const [sp] = useSearchParams();
   const tab = tabProp || sp.get("tab") || "scheduler"; // Scheduler is the first page that opens
   const [showMine, setShowMine] = useState(false); // "My Timesheet" opens inside this page
@@ -873,7 +875,8 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   const move = (n) =>
     setAnchor(view === "week" ? addDays(anchor, 7 * n) : new Date(anchor.getFullYear(), anchor.getMonth() + n, 1));
   const pick = (id) => { setEmpId(String(id)); setDept("all"); setStatus("all"); };
-  const approve = (people) =>
+  const approve = (people) => {
+    if (!hasPermission("timesheets.approve")) return;
     setApproved((prev) => {
       const next = new Set(prev);
       people.forEach((e) => daysBetween(from, to).forEach((day) => {
@@ -882,13 +885,14 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
       }));
       return next;
     });
+  };
 
   const openTeam = (id) => { setTeamId(id); setEmpId("all"); setDept("all"); setStatus("all"); setQuery(""); };
   const openDay = useCallback((eid, day) => setDetail({ empId: eid, day }), []);
   const closeDay = useCallback(() => setDetail(null), []);
-  const approveDay = (e, day) => setApproved((prev) => new Set(prev).add(`${e.id}:${keyOf(day)}`));
-  const saveEdit = (e, day, data) => setEdits((prev) => ({ ...prev, [`${e.id}:${keyOf(day)}`]: { ...prev[`${e.id}:${keyOf(day)}`], ...data } }));
-  const resetEdit = (e, day) => setEdits((prev) => { const n = { ...prev }; delete n[`${e.id}:${keyOf(day)}`]; return n; });
+  const approveDay = (e, day) => { if (hasPermission("timesheets.approve")) setApproved((prev) => new Set(prev).add(`${e.id}:${keyOf(day)}`)); };
+  const saveEdit = (e, day, data) => { if (hasPermission("timesheets.update")) setEdits((prev) => ({ ...prev, [`${e.id}:${keyOf(day)}`]: { ...prev[`${e.id}:${keyOf(day)}`], ...data } })); };
+  const resetEdit = (e, day) => { if (hasPermission("timesheets.update")) setEdits((prev) => { const n = { ...prev }; delete n[`${e.id}:${keyOf(day)}`]; return n; }); };
   const detailEmp = detail ? emps.find((e) => e.id === detail.empId) : null;
   const reviewEmp = reviewId != null ? emps.find((e) => e.id === reviewId) : null;
   const reviewDays = useMemo(
@@ -899,24 +903,29 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   // close the popup automatically once nothing is left to approve
   useEffect(() => { if (reviewId != null && reviewDays.length === 0) setReviewId(null); }, [reviewId, reviewDays]);
   const isAdmin = role === "superadmin";
-  const active = isAdmin && tab === "timesheet" ? "timesheet" : "scheduler";
+  const active = hasPermission("timesheets.view") && tab === "timesheet" ? "timesheet" : "scheduler";
+  const canUpdateTimesheets = hasPermission("timesheets.update");
+  const canCreateTimesheets = hasPermission("timesheets.create");
+  const canApproveTimesheets = hasPermission("timesheets.approve");
   const me = emps.find((e) => e.id === myEmployeeId || `EMP${String(e.id).padStart(3, "0")}` === myEmployeeId) || emps[0];
 
   const saveTeam = ({ id, name, lead, members }) => {
+    if (id ? !hasPermission("scheduler.teams.update") : !hasPermission("scheduler.teams.create")) return;
     const tid = id || `team-${Date.now().toString(36)}`;
     setTeams((prev) => (id ? prev.map((t) => (t.id === id ? { ...t, name, lead } : t)) : [...prev, { id: tid, name, lead }]));
     setPeople((prev) => prev.map((e) => (members.includes(e.id) ? { ...e, team: tid } : e.team === tid ? { ...e, team: "" } : e)));
     setTeamModal(null);
   };
   const deleteTeam = (id) => {
+    if (!hasPermission("scheduler.teams.delete")) return;
     setTeams((prev) => prev.filter((t) => t.id !== id));
     setPeople((prev) => prev.map((e) => (e.team === id ? { ...e, team: "" } : e)));
     if (teamId === id) setTeamId("all");
     setTeamModal(null);
   };
-  const openTeamModal = (team) => setTeamModal({ team });
+  const openTeamModal = (team) => { if (team ? hasPermission("scheduler.teams.update") : hasPermission("scheduler.teams.create")) setTeamModal({ team }); };
   const teamModalEl = teamModal && (
-    <TeamModal team={teamModal.team} people={emps} teams={teams} onSave={saveTeam} onDelete={deleteTeam} onClose={() => setTeamModal(null)} />
+    <TeamModal team={teamModal.team} people={emps} teams={teams} onSave={saveTeam} onDelete={deleteTeam} onClose={() => setTeamModal(null)} canCreate={hasPermission("scheduler.teams.create")} canUpdate={hasPermission("scheduler.teams.update")} canDelete={hasPermission("scheduler.teams.delete")} />
   );
 
   const label = view === "month"
@@ -952,7 +961,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   if (active === "scheduler") {
     return (
       <div className="ts-wrap">
-        <Scheduler role={role} me={me} people={emps} teams={teams} plans={plans} setPlans={setPlans} onTeam={openTeamModal} onMine={() => setShowMine(true)} />
+        <Scheduler role={hasPermission("scheduler.view") ? "superadmin" : role} me={me} people={emps} teams={teams} plans={plans} setPlans={setPlans} onTeam={openTeamModal} onMine={() => setShowMine(true)} />
         {teamModalEl}
       </div>
     );
@@ -982,7 +991,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
         <Kpi icon="👥" tone="blue" label={labels.employees} value={list.length} sub={`${agg.workDays || 0} working days logged`} />
         <Kpi icon="⏱" tone="green" label="Total hours" value={fmt(agg.total || 0)} sub={`Overtime ${fmt(agg.ot || 0)}`} />
         <Kpi icon="⏳" tone="amber" label="Pending approval" value={agg.pending || 0} sub="days waiting">
-          {(agg.pending || 0) > 0 && <button className="ts-approve" onClick={() => approve(list)}>Approve all</button>}
+          {(agg.pending || 0) > 0 && canApproveTimesheets && <button className="ts-approve" onClick={() => approve(list)}>Approve all</button>}
         </Kpi>
         <Kpi icon="⚠" tone="rose" label="Missing timesheets" value={agg.missing || 0} sub="days not filled" />
         <Kpi icon="🌴" tone="violet" label="Leave days" value={agg.leave || 0} sub={`${agg.off || 0} week-off days`} />
@@ -998,7 +1007,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           )}
-          <select value={org} onChange={(e) => setOrg(e.target.value)} aria-label="Organization">
+          <select value={org} onChange={(e) => { const next = e.target.value; setOrg(next); const selectedOrg = organizations.find((item) => item.name === next); if (selectedOrg) setActiveOrganization(selectedOrg); }} aria-label="Organization">
             <option value="all">All organizations</option>
             {[...new Set(scoped.map((e) => e.org).filter(Boolean))].map((x) => <option key={x}>{x}</option>)}
           </select>
@@ -1014,7 +1023,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
             {STATUS_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or team" aria-label="Search by employee name or team" />
-          {isAdmin && openTeamInfo && <button type="button" className="ts-btn" onClick={() => openTeamModal(openTeamInfo)}>✎ Edit team</button>}
+          {isAdmin && openTeamInfo && hasPermission("scheduler.teams.update") && <button type="button" className="ts-btn" onClick={() => openTeamModal(openTeamInfo)}>✎ Edit team</button>}
         </div>
 
         <div className="ts-bar">
@@ -1039,7 +1048,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
         {list.length === 0 ? (
           <div className="ts-empty">No employees match these filters. Clear a filter or search to see everyone.</div>
         ) : view === "week" ? (
-          <WeekView list={list} totals={totals} from={from} to={to} infoOf={infoOf} onPick={pick} onReview={setReviewId} onOpen={openDay} />
+          <WeekView list={list} totals={totals} from={from} to={to} infoOf={infoOf} onPick={pick} onReview={setReviewId} onOpen={openDay} canApprove={canApproveTimesheets} />
         ) : layout === "grid" ? (
           <TeamGrid list={list} totals={totals} from={from} to={to} infoOf={infoOf} onPick={pick} onOpen={openDay} showTeam={teamId === "all" && hasTeams} />
         ) : (
@@ -1072,6 +1081,8 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
           onApproveAll={approveAllOf}
           onSave={saveEdit}
           onClose={() => setReviewId(null)}
+          canUpdate={canUpdateTimesheets}
+          canApprove={canApproveTimesheets}
         />
       )}
       {detail && detailEmp && (
@@ -1085,6 +1096,9 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
           onApprove={approveDay}
           onSave={saveEdit}
           onReset={resetEdit}
+          canUpdate={canUpdateTimesheets}
+          canCreate={canCreateTimesheets}
+          canApprove={canApproveTimesheets}
         />
       )}
       {teamModalEl}

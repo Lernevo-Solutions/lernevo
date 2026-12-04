@@ -16,12 +16,15 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
+  ShieldCheck,
 } from "lucide-react";
 
 import "./UserAssignments.css";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import { useOrganizations, useAssignments } from "./Orgstore";
+import RolesStart from "./RolesStart";
+import { usePermissionSystem } from "./permissionSystem";
 const PAGE_SIZE = 10;
 
 /* ============================== EXCEL HELPERS ============================== */
@@ -115,12 +118,12 @@ function Footer({ countLabel, page, totalPages, onPrev, onNext }) {
 
 /* ============================== ASSIGN MODAL ============================== */
 
-function AssignModal({ initial, orgOptions, onClose, onSave }) {
+function AssignModal({ initial, defaultOrganization = "", orgOptions, onClose, onSave }) {
   const [form, setForm] = useState(
     initial || {
       userName: "",
       email: "",
-      organization: "",
+      organization: defaultOrganization,
       jobCode: "",
       startDate: "",
       endDate: "",
@@ -218,7 +221,8 @@ function AssignModal({ initial, orgOptions, onClose, onSave }) {
 
 /* ============================== USER ASSIGNMENTS PAGE ============================== */
 
-export default function UserAssignments() {
+export default function UserAssignments({ organizationFilter = "", embedded = false, onAssignmentsChange } = {}) {
+  const { hasPermission } = usePermissionSystem();
   const [assignments, setAssignments] = useAssignments();
   const [organizations] = useOrganizations();
   const [search, setSearch] = useState("");
@@ -229,22 +233,30 @@ export default function UserAssignments() {
   const [importError, setImportError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [activeSection, setActiveSection] = useState("assignments");
   const fileInputRef = useRef(null);
+
+  const updateAssignments = (nextOrUpdater) => {
+    const next = typeof nextOrUpdater === "function" ? nextOrUpdater(assignments) : nextOrUpdater;
+    setAssignments(next);
+    onAssignmentsChange?.(next);
+  };
 
   // organizations created on the Organizations page (active ones; keep the current one when editing)
   const orgOptions = useMemo(() => {
-    const names = organizations.filter((o) => o.status === "Active").map((o) => o.name);
+    const names = organizations.filter((o) => o.status === "Active" && (!organizationFilter || o.name === organizationFilter)).map((o) => o.name);
     if (editing?.organization && !names.includes(editing.organization)) names.push(editing.organization);
     return names;
-  }, [organizations, editing]);
+  }, [organizations, editing, organizationFilter]);
 
-  const orgs = useMemo(() => uniqueValues(assignments, "organization"), [assignments]);
-  const jobs = useMemo(() => uniqueValues(assignments, "jobCode"), [assignments]);
-  const statuses = useMemo(() => uniqueValues(assignments, "status"), [assignments]);
+  const scopedAssignments = useMemo(() => organizationFilter ? assignments.filter((a) => a.organization === organizationFilter) : assignments, [assignments, organizationFilter]);
+  const orgs = useMemo(() => uniqueValues(scopedAssignments, "organization"), [scopedAssignments]);
+  const jobs = useMemo(() => uniqueValues(scopedAssignments, "jobCode"), [scopedAssignments]);
+  const statuses = useMemo(() => uniqueValues(scopedAssignments, "status"), [scopedAssignments]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return assignments.filter((a) => {
+    return scopedAssignments.filter((a) => {
       const matchesSearch =
         !q ||
         a.userName?.toLowerCase().includes(q) ||
@@ -254,12 +266,13 @@ export default function UserAssignments() {
       const matchesStatus = statusFilter === "All" || a.status === statusFilter;
       return matchesSearch && matchesOrg && matchesJob && matchesStatus;
     });
-  }, [assignments, search, orgFilter, jobFilter, statusFilter]);
+  }, [scopedAssignments, search, orgFilter, jobFilter, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   async function handleImport(e) {
+    if (!hasPermission("user_assignments.import")) return;
     const file = e.target.files?.[0];
     if (!file) return;
     setImportError("");
@@ -276,7 +289,7 @@ export default function UserAssignments() {
           status: ["Status"],
         })
       );
-      setAssignments(mapped.map((m, i) => ({ ...m, id: i + 1 })));
+      updateAssignments(mapped.map((m, i) => ({ ...m, id: organizationFilter ? Date.now() + i : i + 1, organization: organizationFilter || m.organization })));
       setPage(1);
     } catch (err) {
       setImportError("Couldn't read that file. Please upload a valid Excel (.xlsx) file.");
@@ -286,6 +299,7 @@ export default function UserAssignments() {
   }
 
   function exportCsv() {
+    if (!hasPermission("user_assignments.export")) return;
     const headers = ["User Name", "Email", "Organization", "Job Code", "Start Date", "End Date", "Status"];
     const lines = [headers.join(",")].concat(
       filtered.map((a) =>
@@ -304,11 +318,12 @@ export default function UserAssignments() {
   }
 
   function handleSave(form) {
+    if (editing ? !hasPermission("user_assignments.update") : !hasPermission("user_assignments.create")) return;
     if (editing) {
-      setAssignments((list) => list.map((a) => (a.id === editing.id ? { ...a, ...form } : a)));
+      updateAssignments((list) => list.map((a) => (a.id === editing.id ? { ...a, ...form, organization: organizationFilter || form.organization } : a)));
     } else {
-      setAssignments((list) => [
-        { ...form, id: Date.now() },
+      updateAssignments((list) => [
+        { ...form, organization: organizationFilter || form.organization, id: Date.now() },
         ...list,
       ]);
     }
@@ -317,15 +332,16 @@ export default function UserAssignments() {
   }
 
   function handleDelete(id) {
-    setAssignments((list) => list.filter((a) => a.id !== id));
+    if (!hasPermission("user_assignments.delete")) return;
+    updateAssignments((list) => list.filter((a) => a.id !== id));
   }
 
   return (
-    <div className="admin-layout">
-      <Sidebar />
+    <div className={`admin-layout ${embedded ? "ua-embedded" : ""}`}>
+      {!embedded && <Sidebar />}
 
-      <div className="admin-main" style={{ paddingTop: 88 }}>
-        <Topbar />
+      <div className="admin-main" style={{ paddingTop: embedded ? 0 : 88 }}>
+        {!embedded && <Topbar />}
         {/* ===== Header ===== */}
         <div className="admin-header">
           <div className="admin-header-left">
@@ -336,17 +352,23 @@ export default function UserAssignments() {
             </div>
           </div>
           <div className="admin-header-actions">
-            <button className="btn" onClick={exportCsv}><Download size={15} /> Export</button>
-            <label className="btn">
+            {hasPermission("user_assignments.export") && <button className="btn" onClick={exportCsv}><Download size={15} /> Export</button>}
+            {hasPermission("user_assignments.import") && <label className="btn">
               <Upload size={15} /> Import Excel
               <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} />
-            </label>
-            <button className="btn btn-primary" onClick={() => { setEditing(null); setModalOpen(true); }}>
+            </label>}
+            {activeSection === "assignments" && hasPermission("user_assignments.create") && <button className="btn btn-primary" onClick={() => { setEditing(null); setModalOpen(true); }}>
               <Plus size={15} /> Assign User
-            </button>
+            </button>}
           </div>
         </div>
 
+        <div className="ua-section-tabs" role="tablist" aria-label="User assignment sections">
+          <button type="button" role="tab" aria-selected={activeSection === "assignments"} className={activeSection === "assignments" ? "active" : ""} onClick={() => setActiveSection("assignments")}>Assign User</button>
+          {hasPermission("roles.view") && <button type="button" role="tab" aria-selected={activeSection === "roles"} className={activeSection === "roles" ? "active" : ""} onClick={() => setActiveSection("roles")}><ShieldCheck size={15}/> Roles</button>}
+        </div>
+
+        {activeSection === "roles" ? <RolesStart /> : <>
         {importError && <div className="import-error">{importError}</div>}
 
         {/* ===== Toolbar ===== */}
@@ -404,20 +426,20 @@ export default function UserAssignments() {
                     <td>
                       <div className="actions-cell">
                         <button className="icon-btn" title="View"><Eye size={16} /></button>
-                        <button
+                        {hasPermission("user_assignments.update") && <button
                           className="icon-btn"
                           title="Edit"
                           onClick={() => { setEditing(a); setModalOpen(true); }}
                         >
                           <Pencil size={16} />
-                        </button>
-                        <button
+                        </button>}
+                        {hasPermission("user_assignments.delete") && <button
                           className="icon-btn danger"
                           title="Delete"
                           onClick={() => handleDelete(a.id)}
                         >
                           <Trash2 size={16} />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -440,11 +462,13 @@ export default function UserAssignments() {
         {modalOpen && (
           <AssignModal
             initial={editing}
+            defaultOrganization={organizationFilter}
             orgOptions={orgOptions}
             onClose={() => { setModalOpen(false); setEditing(null); }}
             onSave={handleSave}
           />
         )}
+        </>}
       </div>
     </div>
   );
