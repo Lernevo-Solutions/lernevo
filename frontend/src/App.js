@@ -76,7 +76,7 @@ import Userscreation from "./components/Usercreation";
 import Course from "./components/studio/course";
 import HomePageStudio from "./components/studio/HomePageStudio";
 import TemplatesPage from "./components/studio/TemplatesPage";
-
+import QuestionBank from "./components/studio/QuestionBank";
 import { CertificateEditor } from "./components/studio/Certificate";
 import { PermissionsProvider, useHasPermission } from "./components/permissionSystem";
 
@@ -345,7 +345,7 @@ const AppLayout = () => {
             element={<AdminLayout><TemplatesPage onEditorOpenChange={setTemplateEditorOpen} /></AdminLayout>}
           />
 
-         
+         <Route path="/questions" element={<AdminLayout><QuestionBank /></AdminLayout>} />
 
            <Route
   path="/certificate"
