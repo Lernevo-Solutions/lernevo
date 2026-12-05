@@ -61,6 +61,27 @@ const HR_MODULES = [
   { id: "settings", label: "Settings", icon: Settings, columns: ["Setting", "Value", "Status"] },
 ];
 
+// Topbar title/section for every module inside the organization workspace.
+// This is what keeps the Topbar in sync with the Sidebar tab you clicked.
+const WORKSPACE_TITLES = {
+  employees: { section: "Organization & People", title: "Employees" },
+  users: { section: "Organization & People", title: "Users" },
+  assignments: { section: "Organization & People", title: "User Assignments" },
+  "job-codes": { section: "Organization & People", title: "Job Codes" },
+  scheduler: { section: "HR Operations", title: "Scheduler" },
+  timesheets: { section: "HR Operations", title: "Timesheets" },
+  leave: { section: "HR Operations", title: "Leave and Permissions" },
+  payslips: { section: "HR Operations", title: "Payslips" },
+  compliance: { section: "HR Operations", title: "Compliance Documents" },
+  performance: { section: "HR Operations", title: "Performance Review" },
+  goals: { section: "HR Operations", title: "Goals Review" },
+  "job-portal": { section: "HR Operations", title: "Job Portal" },
+  onboarding: { section: "HR Operations", title: "Onboarding" },
+  offboarding: { section: "HR Operations", title: "Offboarding" },
+  reports: { section: "HR Operations", title: "HR Reports" },
+  settings: { section: "HR Operations", title: "Settings" },
+};
+
 const SAMPLE_NAMES = ["Aarav Mehta", "Maya Patel", "Rohan Shah"];
 const SAMPLE_EMPLOYEES = [
   { id: "employee-aarav", values: ["Aarav Mehta", "Engineering", "Software Engineer", "aarav.mehta@lernevo.example", "Active"] },
@@ -609,11 +630,18 @@ export default function Organizations() {
 
   const isFormMode = modal && (modal.mode === "add" || modal.mode === "edit");
 
+  // When inside a workspace, the Topbar shows the module + company name.
+  const workspaceTitle = activeOrganization ? WORKSPACE_TITLES[activeModule] : null;
+
   return (
       <div className="orgs-shell">
       <Sidebar onModuleSelect={activeOrganization ? selectSidebarModule : undefined} activeOrganization={activeOrganization} />
       <div className="orgs-shell-main">
-        <Topbar />
+        <Topbar
+          sectionOverride={workspaceTitle?.section}
+          titleOverride={workspaceTitle?.title}
+          organizationName={activeOrganization?.name}
+        />
         <div className="orgs-page">
           {!activeOrganization && <>
           <div className="orgs-header">
