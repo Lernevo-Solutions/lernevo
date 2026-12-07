@@ -4,6 +4,7 @@ import { useOrganizations } from "./Orgstore";
 const PERMISSION_STORAGE_PREFIX = "lernevo:iam-permissions:v1:";
 const ACTIVE_ORGANIZATION_KEY = "lv-permissions-active-organization";
 const PERMISSIONS_CHANGED_EVENT = "lv-permissions";
+const USER_OVERRIDES_KEY = "__userOverrides";
 
 const organizationKey = (organization) => String(organization?.id || String(organization?.name || "demo-organization").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "demo-organization");
 const organizationStorageKey = (organization) => `${PERMISSION_STORAGE_PREFIX}${encodeURIComponent(organizationKey(organization))}`;
@@ -71,12 +72,28 @@ function identityForRole(roleName, organization) {
   return getRolesForOrganization(organization).find((role) => roleKeyFromName(role.name) === normalized)?.id || normalized;
 }
 
-function getEffectivePermissions(roleId, roleName, stored) {
+function readSignedInPermissionUserId() {
+  try {
+    const user = JSON.parse(localStorage.getItem("lernevo_user") || localStorage.getItem("user") || "{}");
+    const email = user.email || localStorage.getItem("email");
+    if (email) return `email:${String(email).trim().toLowerCase()}`;
+    const userCode = user.user_code || user.userCode;
+    if (userCode) return `code:${String(userCode).trim().toLowerCase()}`;
+    const userId = user.id || user.userId || user.user_id;
+    return userId ? `id:${String(userId)}` : "";
+  } catch { return ""; }
+}
+
+function getEffectivePermissions(roleId, roleName, stored, userId) {
   const roleKey = roleKeyFromName(roleName);
   const defaults = roleDefaults[roleKey] || [];
   const overrides = stored?.[roleId];
-  if (!overrides || typeof overrides !== "object") return new Set(defaults);
-  return new Set(ALL_PERMISSION_KEYS.filter((key) => overrides[key] === true));
+  const userOverrides = userId ? stored?.[USER_OVERRIDES_KEY]?.[roleId]?.[userId] : null;
+  return new Set(ALL_PERMISSION_KEYS.filter((key) => {
+    if (userOverrides && Object.prototype.hasOwnProperty.call(userOverrides, key)) return userOverrides[key] === true;
+    if (overrides && typeof overrides === "object") return overrides[key] === true;
+    return defaults.includes(key);
+  }));
 }
 
 const PermissionContext = createContext(null);
@@ -84,6 +101,7 @@ const PermissionContext = createContext(null);
 export function PermissionsProvider({ children }) {
   const [organizations] = useOrganizations();
   const [revision, setRevision] = useState(0);
+  const [currentUserId, setCurrentUserId] = useState(readSignedInPermissionUserId);
   const [roleName, setRoleName] = useState(() => {
     try { return localStorage.getItem("lv-role") || "Super Admin"; } catch { return "Super Admin"; }
   });
@@ -93,21 +111,26 @@ export function PermissionsProvider({ children }) {
   const organization = organizations.find((item) => organizationKey(item) === organizationId) || organizations[0] || null;
   const currentOrganizationId = organization ? organizationKey(organization) : "demo-organization";
   const roleId = identityForRole(roleName, organization);
-  const stored = useMemo(() => readOrganizationPermissions(organization), [organization, revision]);
-  const permissions = useMemo(() => getEffectivePermissions(roleId, roleName, stored), [roleId, roleName, stored]);
+  const stored = readOrganizationPermissions(organization);
+  const permissions = useMemo(() => getEffectivePermissions(roleId, roleName, stored, currentUserId), [roleId, roleName, stored, currentUserId]);
 
   useEffect(() => {
     const syncRole = () => {
       try { setRoleName(localStorage.getItem("lv-role") || "Super Admin"); } catch { setRoleName("Super Admin"); }
     };
+    const syncUser = () => setCurrentUserId(readSignedInPermissionUserId());
     const refresh = () => setRevision((value) => value + 1);
     window.addEventListener("lv-role", syncRole);
     window.addEventListener("storage", syncRole);
+    window.addEventListener("storage", syncUser);
+    window.addEventListener("lv-user", syncUser);
     window.addEventListener(PERMISSIONS_CHANGED_EVENT, refresh);
     window.addEventListener("storage", refresh);
     return () => {
       window.removeEventListener("lv-role", syncRole);
       window.removeEventListener("storage", syncRole);
+      window.removeEventListener("storage", syncUser);
+      window.removeEventListener("lv-user", syncUser);
       window.removeEventListener(PERMISSIONS_CHANGED_EVENT, refresh);
       window.removeEventListener("storage", refresh);
     };
@@ -133,11 +156,28 @@ export function PermissionsProvider({ children }) {
     setRevision((value) => value + 1);
     window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
   }, [organization]);
+  const saveUserPermissionOverrides = useCallback((targetRoleId, targetUserId, overrides) => {
+    const next = readOrganizationPermissions(organization);
+    const userOverrides = { ...(next[USER_OVERRIDES_KEY] || {}) };
+    const roleUsers = { ...(userOverrides[targetRoleId] || {}) };
+    if (Object.keys(overrides || {}).length) roleUsers[targetUserId] = overrides;
+    else delete roleUsers[targetUserId];
+    if (Object.keys(roleUsers).length) userOverrides[targetRoleId] = roleUsers;
+    else delete userOverrides[targetRoleId];
+    if (Object.keys(userOverrides).length) next[USER_OVERRIDES_KEY] = userOverrides;
+    else delete next[USER_OVERRIDES_KEY];
+    try { localStorage.setItem(organizationStorageKey(organization), JSON.stringify(next)); } catch { /* browser storage may be unavailable */ }
+    setRevision((value) => value + 1);
+    window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
+  }, [organization]);
+  const resetUserPermissionOverrides = useCallback((targetRoleId, targetUserId) => {
+    saveUserPermissionOverrides(targetRoleId, targetUserId, {});
+  }, [saveUserPermissionOverrides]);
 
   const value = useMemo(() => ({
     roleName, roleId, organization, organizations, organizationId: currentOrganizationId, setActiveOrganization,
-    hasPermission, saveRolePermissions, resetRolePermissions, revision,
-  }), [roleName, roleId, organization, organizations, currentOrganizationId, setActiveOrganization, hasPermission, saveRolePermissions, resetRolePermissions, revision]);
+    hasPermission, saveRolePermissions, resetRolePermissions, saveUserPermissionOverrides, resetUserPermissionOverrides, revision,
+  }), [roleName, roleId, organization, organizations, currentOrganizationId, setActiveOrganization, hasPermission, saveRolePermissions, resetRolePermissions, saveUserPermissionOverrides, resetUserPermissionOverrides, revision]);
   return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
 }
 

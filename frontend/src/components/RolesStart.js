@@ -49,6 +49,10 @@ function readOrgData(key) {
   } catch (error) { return seed; }
 }
 
+export function readRolesAndAssignmentsForOrganization(organization) {
+  return { ...readOrgData(`lernevo:roles-assistants:v1:${encodeURIComponent(organizationStorageId(organization))}`), employees: EMPLOYEES };
+}
+
 function RoleModal({ initial, roles, onClose, onSave }) {
   const [form, setForm] = useState(() => initial ? { ...initial, responsibilitiesText: (initial.responsibilities || []).join("\n"), permissions: initial.permissions || {} } : emptyForm());
   const [template, setTemplate] = useState("");
@@ -147,7 +151,7 @@ export default function RolesStart({ organizationId, organizationName, employees
   const [activeTab, setActiveTab] = useState("Assistants");
 
   useEffect(() => { setActiveOrganization(selectedOrganization); setData(readOrgData(storageKey)); setDataStorageKey(storageKey); setSelectedRoleId("system-org"); setSelectedEmployees([]); }, [storageKey, selectedOrganization, setActiveOrganization]);
-  useEffect(() => { if (dataStorageKey !== storageKey) return; try { localStorage.setItem(storageKey, JSON.stringify(data)); } catch (error) { /* browser storage can be unavailable */ } }, [storageKey, data, dataStorageKey]);
+  useEffect(() => { if (dataStorageKey !== storageKey) return; try { localStorage.setItem(storageKey, JSON.stringify(data)); } catch (error) { /* browser storage can be unavailable */ } window.dispatchEvent(new Event("lv-roles-assistants")); }, [storageKey, data, dataStorageKey]);
   useEffect(() => { if (!notice) return undefined; const timer = window.setTimeout(() => setNotice(""), 3200); return () => window.clearTimeout(timer); }, [notice]);
   useEffect(() => {
     document.body.classList.add("rs-roles-page");
