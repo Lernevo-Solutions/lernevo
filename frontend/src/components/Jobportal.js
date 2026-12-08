@@ -774,6 +774,7 @@ export default function JobPortal() {
   const [modal, setModal] = useState(null); // { type, job }
   const [sub, setSub] = useState(null);     // { type, app } - applicants popup mele varra chinna popup
   const [toast, setToast] = useState("");
+  const [openId, setOpenId] = useState(null);
 
   const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 2500); };
   const appsOf = (id) => applicants.filter((a) => a.jobId === id);
@@ -979,7 +980,7 @@ export default function JobPortal() {
           const hired = apps.filter((a) => a.status === "Hired").length;
           const dl = deadlineInfo(job);
           return (
-            <article key={job.id} className={`jp-card jp-card--${job.status.toLowerCase()}`}>
+            <article key={job.id} className={`jp-card jp-card--${job.status.toLowerCase()} ${openId === job.id ? "is-open" : ""}`}>
               <div className="jp-card__main">
                 <div className="jp-card__top">
                   <span className="jp-code">{job.code}</span>
@@ -991,6 +992,9 @@ export default function JobPortal() {
                 <Editable as="h2" value={job.title} onSave={(v) => patchJob(job.id, { title: v })} />
                 <p className="jp-card__meta">{job.department} · {job.location} · {job.type}</p>
                 <p className="jp-card__pay"><strong>{fmtPayRange(job)}</strong><span>Paid: {freqOf(job.payFreq).label}</span></p>
+                <button type="button" className="jp-toggle" aria-expanded={openId === job.id} onClick={() => setOpenId(openId === job.id ? null : job.id)}>
+                  {openId === job.id ? "✕ Close details" : "View details ›"}
+                </button>
                 <div className="jp-perks">{perkTags(job).map((t) => <span key={t}>{t}</span>)}</div>
                 <Editable as="p" multiline className="jp-card__desc" value={job.description} onSave={(v) => patchJob(job.id, { description: v })} />
 
