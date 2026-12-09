@@ -58,7 +58,7 @@ import JobCode from "./components/jobcode";
 import Organizations from "./components/Organizations";
 import RolesStart from "./components/RolesStart";
 import UserAssignments from "./components/UserAssignments";
-import PermissionsPage from "./components/PermissionsPage";
+import PermissionsPage from "./components/Permissions";
 import AdminDashboardContent from "./components/AdminDashboardContent";
 import Timesheet from "./components/Timesheet";
 import AdminLayout from "./components/Adminlayout";
