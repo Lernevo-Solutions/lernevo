@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
-import { useOrganizations, useAssignments } from "./Orgstore";
+import { useOrganizations, useAssignments, useUsers } from "./Orgstore";
 import { usePermissionSystem } from "./permissionSystem";
 import Timesheet from "./Timesheet";
 import Leavepermission from "./Leavepermission";
@@ -41,6 +41,7 @@ import OrganizationSettings from "./Setting";
 import UserCreation from "./Usercreation";
 import UserAssignments from "./UserAssignments";
 import JobCode from "./jobcode";
+import Permissions from "./Permissions";
 import "./Organizations.css";
 
 const STATUS_OPTIONS = ["All", "Active", "Inactive"];
@@ -68,6 +69,7 @@ const WORKSPACE_TITLES = {
   users: { section: "Organization & People", title: "Users" },
   assignments: { section: "Organization & People", title: "User Assignments" },
   "job-codes": { section: "Organization & People", title: "Job Codes" },
+  permissions: { section: "Organization & People", title: "Permissions" },
   scheduler: { section: "HR Operations", title: "Scheduler" },
   timesheets: { section: "HR Operations", title: "Timesheets" },
   leave: { section: "HR Operations", title: "Leave and Permissions" },
@@ -333,6 +335,7 @@ export default function Organizations() {
   const { setActiveOrganization: setPermissionOrganization, hasPermission } = usePermissionSystem();
   const [organizations, setOrganizations] = useOrganizations();
   const [assignments, setAssignments] = useAssignments();
+  const [users] = useUsers();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [statusOpen, setStatusOpen] = useState(false);
@@ -433,7 +436,7 @@ export default function Organizations() {
 
   const renderWorkspaceModule = (moduleId, org) => {
     const modulePermission = {
-      employees: "organizations.employees.view", users: "users.view", assignments: "user_assignments.view", "job-codes": "job_codes.view",
+      employees: "organizations.employees.view", users: "users.view", assignments: "user_assignments.view", "job-codes": "job_codes.view", permissions: "permissions.view",
       leave: "leave.view", payslips: "payslips.view", compliance: "compliance_documents.view", performance: "performance.view",
       goals: "goals.view", "job-portal": "job_portal.view", onboarding: "onboarding.view", offboarding: "offboarding.view", reports: "hr_reports.view", settings: "settings.view",
     }[moduleId];
@@ -453,6 +456,7 @@ export default function Organizations() {
       users: UserCreation,
       assignments: UserAssignments,
       "job-codes": JobCode,
+      permissions: Permissions,
       leave: Leavepermission,
       payslips: Payslip,
       compliance: Document,
@@ -482,6 +486,36 @@ export default function Organizations() {
         }
         : moduleId === "job-codes"
           ? { organizationFilter: org.name, organizationId: organizationIdFor(org), embedded: true }
+          : moduleId === "permissions"
+            ? {
+              organization: org,
+              people: [
+                ...((organizationData[organizationIdFor(org)] || organizationData[org.name])?.employees || []).map((employee) => ({
+                  id: `${organizationIdFor(org)}:${employee.id}`,
+                  name: employee.values?.[0] || "Employee",
+                  email: employee.values?.[3] || "",
+                  employeeId: employee.id,
+                  organizationId: organizationIdFor(org),
+                  organizationName: org.name,
+                })),
+                ...assignments.filter((assignment) => assignment.organization === org.name).map((assignment) => ({
+                  id: `${organizationIdFor(org)}:assignment:${assignment.id}`,
+                  name: assignment.userName,
+                  email: assignment.email || "",
+                  employeeId: `ASG-${assignment.id}`,
+                  organizationId: organizationIdFor(org),
+                  organizationName: org.name,
+                })),
+                ...users.filter((user) => user.organization === org.name).map((user) => ({
+                  id: `${organizationIdFor(org)}:user:${user.id}`,
+                  name: user.name,
+                  email: user.email || "",
+                  employeeId: user.code || `USR-${user.id}`,
+                  organizationId: organizationIdFor(org),
+                  organizationName: org.name,
+                })),
+              ],
+            }
           : {};
     return ModuleComponent ? <PersistedModuleComponent key={`${organizationIdFor(org)}:${moduleId}`} organizationName={organizationIdFor(org)} moduleId={moduleId} component={ModuleComponent} componentProps={componentProps} persistState={moduleId !== "settings"} /> : null;
   };
@@ -496,6 +530,7 @@ export default function Organizations() {
       Users: "users",
       "User Assignments": "assignments",
       "Job Codes": "job-codes",
+      Permissions: "permissions",
       Scheduler: "scheduler",
       Timesheets: "timesheets",
       "Leave and Permissions": "leave",
@@ -512,7 +547,7 @@ export default function Organizations() {
     const moduleId = moduleByLabel[label];
     if (!moduleId) return false;
     const modulePermission = {
-      users: "users.view", assignments: "user_assignments.view", "job-codes": "job_codes.view", scheduler: "scheduler.view", timesheets: "timesheets.view",
+      users: "users.view", assignments: "user_assignments.view", "job-codes": "job_codes.view", permissions: "permissions.view", scheduler: "scheduler.view", timesheets: "timesheets.view",
       leave: "leave.view", payslips: "payslips.view", compliance: "compliance_documents.view", performance: "performance.view", goals: "goals.view",
       "job-portal": "job_portal.view", onboarding: "onboarding.view", offboarding: "offboarding.view", reports: "hr_reports.view", settings: "settings.view",
     }[moduleId];
