@@ -58,7 +58,7 @@ import JobCode from "./components/jobcode";
 import Organizations from "./components/Organizations";
 import RolesStart from "./components/RolesStart";
 import UserAssignments from "./components/UserAssignments";
-import { OrganizationAwarePermissions } from "./components/Permissions";
+import Permissions from "./components/Permissions";
 import AdminDashboardContent from "./components/AdminDashboardContent";
 import Timesheet from "./components/Timesheet";
 import AdminLayout from "./components/Adminlayout";
@@ -276,7 +276,7 @@ const AppLayout = () => {
         <Route path="/organizations" element={<PermissionRoute permission="organizations.view"><Organizations /></PermissionRoute>} />
         <Route path="/roles-assistants" element={<PermissionRoute permission="roles.view"><AdminLayout><RolesStart /></AdminLayout></PermissionRoute>} />
         <Route path="/user-assignments" element={<PermissionRoute permission="user_assignments.view"><UserAssignments /></PermissionRoute>} />
-        <Route path="/permissions" element={<PermissionRoute permission="permissions.view"><AdminLayout><OrganizationAwarePermissions /></AdminLayout></PermissionRoute>} />
+        <Route path="/permissions" element={<PermissionRoute permission="permissions.view"><AdminLayout><Permissions /></AdminLayout></PermissionRoute>} />
         <Route path="/admin-dashboard" element={<AdminDashboardContent />} />
           <Route
           path="/timesheet"

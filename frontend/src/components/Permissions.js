@@ -154,6 +154,30 @@ const SAMPLE_DATA = {
   },
 };
 
+function globalDemoRules() {
+  const seeded = DEMO_EXTRA_RULES.reduce((current, rule) => ({ ...current, [rule.module]: [...(current[rule.module] || []), rule] }), SAMPLE_DATA.rules);
+  return Object.fromEntries(MODULE_CONFIG.map((moduleConfig, moduleIndex) => {
+    const existing = seeded[moduleConfig.key] || [];
+    const additions = Array.from({ length: Math.max(0, 3 - existing.length) }, (_, offset) => {
+      const index = existing.length + offset;
+      return {
+        id: `demo-${moduleIndex}-${index}`,
+        user: PERMISSION_USERS[(moduleIndex * 3 + index) % PERMISSION_USERS.length].id,
+        module: moduleConfig.key,
+        accessTypes: [["view"], ["view", "edit"], ["view", "edit", "delete"]][index % 3],
+        employeeScope: index % 3 === 2 ? "all" : "specific employee",
+        employee: index % 3 === 2 ? "" : PERMISSION_USERS[(moduleIndex + index + 1) % PERMISSION_USERS.length].id,
+        timesheet: "",
+        fieldMode: "all",
+        fields: [],
+        applyTo: index % 3 === 2 ? "all employees" : "only this employee",
+        group: "",
+      };
+    });
+    return [moduleConfig.key, [...existing, ...additions]];
+  }));
+}
+
 const emptyForm = (module) => ({ user: "", module, employeeScope: "specific employee", employee: "", timesheet: "", accessTypes: [], role: "Custom", fieldMode: "all", fields: [], applyTo: "only this employee", group: "", expiry: "" });
 const titleCase = (value) => value.charAt(0).toUpperCase() + value.slice(1);
 const advancedTypesFor = (module) => ACCESS_TYPES_BY_MODULE[module] || [];
@@ -168,19 +192,18 @@ const formatDate = (value) => value ? new Date(`${value}T00:00:00`).toLocaleDate
 const roleForAccess = (accessTypes) => Object.entries(ROLE_PRESETS).find(([role, types]) => role !== "Custom" && types.length === accessTypes.length && types.every((type) => accessTypes.includes(type)))?.[0] || "Custom";
 const logTime = (timestamp) => { const date = new Date(timestamp); return `${date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}`; };
 
-function PermissionPersonPicker({ value, onChange, placeholder, id, focusRequest = 0, people = PERMISSION_USERS, scoped = false }) {
+function PermissionPersonPicker({ value, onChange, placeholder, id, people = PERMISSION_USERS, includeAll = false }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const rootRef = useRef(null);
   const searchRef = useRef(null);
-  const selected = people.find((person) => person.id === value);
-  const filteredPeople = people.filter((person) => {
-    const needle = query.trim().toLowerCase();
-    return !needle || [person.name, person.email, person.employeeId, person.organizationName || organizationName(person)].some((field) => field.toLowerCase().includes(needle));
-  });
+  const allEmployeesOption = { id: "all", name: "All employees" };
+  const selected = value === "all" && includeAll ? allEmployeesOption : people.find((person) => person.id === value);
+  const needle = query.trim().toLowerCase();
+  const filteredPeople = people.filter((person) => !needle || person.name.toLowerCase().includes(needle));
+  const pickerOptions = includeAll ? [allEmployeesOption, ...filteredPeople] : filteredPeople;
   useEffect(() => { if (open) requestAnimationFrame(() => searchRef.current?.focus()); }, [open]);
-  useEffect(() => { if (focusRequest) { setOpen(true); requestAnimationFrame(() => searchRef.current?.focus()); } }, [focusRequest]);
   useEffect(() => {
     if (!open) return undefined;
     const outside = (event) => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
@@ -191,24 +214,20 @@ function PermissionPersonPicker({ value, onChange, placeholder, id, focusRequest
   }, [open]);
   useEffect(() => setHighlightedIndex(0), [query, people]);
   const close = () => { setOpen(false); requestAnimationFrame(() => rootRef.current?.querySelector("[role=combobox]")?.focus()); };
-  const select = () => { const person = filteredPeople[highlightedIndex]; if (person) { onChange(person.id); close(); } };
+  const select = () => { const person = pickerOptions[highlightedIndex]; if (person) { onChange(person.id); close(); } };
   const onKeyDown = (event) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (!open) setOpen(true); else setHighlightedIndex((index) => Math.max(0, Math.min(filteredPeople.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))); }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (!open) setOpen(true); else setHighlightedIndex((index) => Math.max(0, Math.min(pickerOptions.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))); }
     else if (event.key === "Enter" && open) { event.preventDefault(); select(); }
     else if (event.key === "Escape" && open) { event.preventDefault(); close(); }
   };
-  if (scoped) return <select id={id} className="perm-scoped-person-select" aria-label={placeholder} value={value} onChange={(event) => onChange(event.target.value)}>
-    <option value="">{placeholder}</option>
-    {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-  </select>;
   return <div className="perm-person-picker" ref={rootRef}>
-    <button type="button" id={id} className="perm-person-picker-control" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-listbox`} onClick={() => setOpen((current) => !current)} onKeyDown={onKeyDown}><span className={`perm-picker-value${selected ? "" : " perm-picker-placeholder"}`}>{selected ? <><b>{selected.name}</b><small>{selected.organizationName || organizationName(selected)}</small></> : placeholder}</span><ChevronRight size={15}/></button>
+    <button type="button" id={id} className="perm-person-picker-control" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-listbox`} onClick={() => setOpen((current) => !current)} onKeyDown={onKeyDown}><span className={`perm-picker-value${selected ? "" : " perm-picker-placeholder"}`}>{selected?.name || placeholder}</span><ChevronRight size={15}/></button>
     {open && <div className="perm-person-picker-panel" onKeyDown={(event) => {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setHighlightedIndex((index) => Math.max(0, Math.min(filteredPeople.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setHighlightedIndex((index) => Math.max(0, Math.min(pickerOptions.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))); }
       else if (event.key === "Enter") { event.preventDefault(); select(); }
       else if (event.key === "Escape") { event.preventDefault(); close(); }
       else if (event.key === "Tab") setOpen(false);
-    }}><input ref={searchRef} className="perm-picker-search" type="search" placeholder="Search by name, email or ID" value={query} onChange={(event) => setQuery(event.target.value)}/><div className="perm-picker-options" id={`${id}-listbox`} role="listbox">{filteredPeople.length ? filteredPeople.map((person, index) => <button type="button" role="option" aria-selected={value === person.id} className={`perm-picker-option${highlightedIndex === index ? " perm-picker-option-highlighted" : ""}`} key={person.id} onMouseEnter={() => setHighlightedIndex(index)} onClick={() => { onChange(person.id); close(); }}><span className={`perm-avatar perm-avatar-${index % 5}`}>{person.name.charAt(0)}</span><span className="perm-picker-option-copy"><b>{person.name}</b><small>{person.email} · {person.employeeId} · {person.organizationName || organizationName(person)}</small></span></button>) : <div className="perm-picker-empty">No matching people</div>}</div></div>}
+    }}><input ref={searchRef} className="perm-picker-search" type="search" placeholder="Search employees" value={query} onChange={(event) => setQuery(event.target.value)}/><div className="perm-picker-options perm-picker-name-list" id={`${id}-listbox`} role="listbox">{pickerOptions.length ? pickerOptions.map((person, index) => <button type="button" role="option" aria-selected={value === person.id} className={`perm-picker-option${highlightedIndex === index ? " perm-picker-option-highlighted" : ""}`} key={person.id} onMouseEnter={() => setHighlightedIndex(index)} onClick={() => { onChange(person.id); close(); }}><span className="perm-picker-name-only">{person.name}</span></button>) : <div className="perm-picker-empty">No matching employees</div>}</div></div>}
   </div>;
 }
 
@@ -290,39 +309,56 @@ export default function Permissions({ organization: activeOrganization = null, p
   const savedWorkspaceState = readPermissionWorkspaceState(activeOrganization?.id || "global");
   const organizationSampleRules = () => {
     if (!organizationScoped || !people.length) return {};
-    const author = (index) => people[index % people.length];
-    const employee = (index) => people[index % people.length];
-    const makeRule = (index, accessTypes, fields, expiry = null) => ({
-      id: `sample-${activeOrganization.id}-timesheet-${index + 1}`,
-      user: author(index === 2 ? 2 : index % people.length).id,
-      module: "Timesheet",
-      accessTypes,
-      employeeScope: "specific employee",
-      employee: employee(index + 1).id,
-      timesheet: "",
-      fieldMode: fields.length ? "specific" : "all",
-      fields,
-      applyTo: "only this employee",
-      group: "",
-      organizationId: activeOrganization.id,
-      expiry,
-    });
-    return { Timesheet: [
-      makeRule(0, ["view"], [], null),
-      makeRule(1, ["view", "edit"], ["Working Hours"], null),
-      makeRule(2, ["view"], ["Employee Name", "Date"], null),
-      makeRule(3, ["view", "edit"], ["Approval Status"], "2026-11-30"),
-      makeRule(4, ["view", "edit", "delete"], [], null),
-    ] };
+    const sampleCount = Math.max(2, Math.min(5, Math.round((5.5 * people.length) / MODULE_CONFIG.length)));
+    const accessSets = [["view"], ["view", "edit"], ["view", "edit", "delete"]];
+    return Object.fromEntries(MODULE_CONFIG.map((moduleConfig, moduleIndex) => [moduleConfig.key, Array.from({ length: sampleCount }, (_, index) => {
+      const fields = moduleConfig.key === "Timesheet" && index > 0 ? [index % 2 ? "Working Hours" : "Approval Status"] : [];
+      const accessTypes = accessSets[index % accessSets.length];
+      return {
+        id: `sample-${activeOrganization.id}-${moduleConfig.key.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${index + 1}`,
+        user: people[(moduleIndex * sampleCount + index) % people.length].id,
+        module: moduleConfig.key,
+        accessTypes,
+        employeeScope: index % accessSets.length === 2 ? "all" : "specific employee",
+        employee: index % accessSets.length === 2 ? "" : people[(moduleIndex + index + 1) % people.length].id,
+        timesheet: "",
+        fieldMode: fields.length ? "specific" : "all",
+        fields,
+        applyTo: index % accessSets.length === 2 ? "all employees" : "only this employee",
+        group: "",
+        organizationId: activeOrganization.id,
+        expiry: index === 1 && moduleConfig.key === "Timesheet" ? "2026-11-30" : null,
+      };
+    })]));
   };
   const [selectedModule, setSelectedModule] = useState("Timesheet");
   const [rules, setRules] = useState(() => {
-    if (savedWorkspaceState?.rules) return savedWorkspaceState.rules;
-    if (organizationScoped) return organizationSampleRules();
-    if (!DEMO_SEED_ENABLED) return SAMPLE_DATA.rules;
-    return DEMO_EXTRA_RULES.reduce((seeded, rule) => ({ ...seeded, [rule.module]: [...(seeded[rule.module] || []), rule] }), SAMPLE_DATA.rules);
+    const generatedRules = !DEMO_SEED_ENABLED ? SAMPLE_DATA.rules : organizationScoped ? organizationSampleRules() : globalDemoRules();
+    const savedRuleList = Object.values(savedWorkspaceState?.rules || {}).flat();
+    const isGeneratedOrganizationData = organizationScoped && savedRuleList.length > 0
+      && savedRuleList.every((rule) => String(rule.id).startsWith(`sample-${activeOrganization.id}-`));
+    const expectedOrganizationSampleCount = Math.max(2, Math.min(5, Math.round((5.5 * people.length) / MODULE_CONFIG.length))) * MODULE_CONFIG.length;
+    const savedResourcesComplete = MODULE_CONFIG.every((moduleConfig) => (savedWorkspaceState?.rules?.[moduleConfig.key] || []).length >= 2);
+    if (savedWorkspaceState?.rules && savedWorkspaceState.demoDataVersion >= 9 && savedResourcesComplete
+      && (!isGeneratedOrganizationData || savedRuleList.length === expectedOrganizationSampleCount)) return savedWorkspaceState.rules;
+    if (isGeneratedOrganizationData) return generatedRules;
+    if (savedWorkspaceState?.rules) return Object.fromEntries(MODULE_CONFIG.map((moduleConfig) => {
+      const existing = savedWorkspaceState.rules[moduleConfig.key] || [];
+      const knownIds = new Set(existing.map((rule) => rule.id));
+      return [moduleConfig.key, [...existing, ...(generatedRules[moduleConfig.key] || []).filter((rule) => !knownIds.has(rule.id))]];
+    }));
+    return generatedRules;
   });
-  const [selections, setSelections] = useState(() => savedWorkspaceState?.selections || Object.fromEntries(MODULE_CONFIG.map((config) => [config.key, { employee: organizationScoped ? "all" : (SAMPLE_DATA.selections[config.key]?.employee || config.employee) }])));
+  const [selections, setSelections] = useState(() => {
+    const defaults = Object.fromEntries(MODULE_CONFIG.map((moduleConfig) => [moduleConfig.key, { employee: organizationScoped ? "all" : (SAMPLE_DATA.selections[moduleConfig.key]?.employee || moduleConfig.employee) }]));
+    if (!savedWorkspaceState?.selections) return defaults;
+    if (organizationScoped || savedWorkspaceState.demoDataVersion >= 7) return savedWorkspaceState.selections;
+    return Object.fromEntries(MODULE_CONFIG.map((moduleConfig) => {
+      const saved = savedWorkspaceState.selections[moduleConfig.key] || defaults[moduleConfig.key];
+      const oldDefault = SAMPLE_DATA.selections[moduleConfig.key]?.employee || moduleConfig.employee;
+      return [moduleConfig.key, { ...saved, employee: saved.employee === oldDefault ? "all" : saved.employee }];
+    }));
+  });
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRuleId, setEditingRuleId] = useState(null);
   const [form, setForm] = useState(() => emptyForm("Timesheet"));
@@ -330,14 +366,26 @@ export default function Permissions({ organization: activeOrganization = null, p
   const [showAdvancedAccess, setShowAdvancedAccess] = useState(false);
   const [activeTab, setActiveTab] = useState("Modules");
   const [tableFilters, setTableFilters] = useState(() => Object.fromEntries(MODULE_CONFIG.map((item) => [item.key, { search: "", access: "All access", status: "All" }])));
-  const [effectiveUser, setEffectiveUser] = useState("");
+  const [effectiveUser, setEffectiveUser] = useState(() => (organizationScoped ? people[0]?.id : people.find((person) => person.id === "user-priya")?.id || people[0]?.id) || "");
   const [conflictResolution, setConflictResolution] = useState("update");
-  const [activityLog, setActivityLog] = useState(() => savedWorkspaceState?.activityLog || (DEMO_SEED_ENABLED && !organizationScoped ? DEMO_ACTIVITY_LOG : []));
+  const [activityLog, setActivityLog] = useState(() => savedWorkspaceState?.activityLog || (organizationScoped && people.length
+    ? Array.from({ length: 7 }, (_, index) => ({
+      id: `sample-${activeOrganization.id}-log-${index + 1}`,
+      timestamp: `2026-12-${String(9 - index).padStart(2, "0")}T${String(9 + index).padStart(2, "0")}:${index % 2 ? "40" : "15"}:00.000Z`,
+      action: ["Granted", "Updated", "Revoked", "Granted", "Restored", "Updated", "Revoked"][index],
+      performedBy: "Org Admin",
+      userId: people[index % people.length].id,
+      module: MODULE_CONFIG[(index + 1) % MODULE_CONFIG.length].key,
+      resource: index % 3 === 2 ? "All employees" : `${people[(index + 1) % people.length].name}'s access`,
+      accessTypes: [["view"], ["view", "edit"], ["edit"]][index % 3],
+      fields: index % 2 ? ["Working Hours"] : [],
+      expiry: null,
+    }))
+    : (DEMO_SEED_ENABLED && !organizationScoped ? DEMO_ACTIVITY_LOG : [])));
   const [pendingDelete, setPendingDelete] = useState(null);
   const [toast, setToast] = useState(null);
   const addButtonRef = useRef(null);
   const dialogRef = useRef(null);
-  const [pickerFocusRequest, setPickerFocusRequest] = useState(0);
   const removeButtonRef = useRef(null);
   const deleteReturnRef = useRef(null);
   const toastUndoRef = useRef(null);
@@ -348,7 +396,7 @@ export default function Permissions({ organization: activeOrganization = null, p
   useEffect(() => {
     try {
       const setItem = permissionStorageMethod("setItem");
-      if (setItem) setItem.call(window.localStorage, persistenceKey, JSON.stringify({ rules, selections, activityLog }));
+      if (setItem) setItem.call(window.localStorage, persistenceKey, JSON.stringify({ rules, selections, activityLog, demoDataVersion: 9 }));
     }
     catch { /* Keep the current permission workspace usable when storage is unavailable. */ }
   }, [persistenceKey, rules, selections, activityLog]);
@@ -359,7 +407,6 @@ export default function Permissions({ organization: activeOrganization = null, p
 
   useEffect(() => {
     if (!modalOpen) return undefined;
-    const frame = requestAnimationFrame(() => setPickerFocusRequest((current) => current + 1));
     const onKeyDown = (event) => {
       if (event.key === "Escape") closeModal();
       if (event.key !== "Tab" || !dialogRef.current) return;
@@ -371,7 +418,7 @@ export default function Permissions({ organization: activeOrganization = null, p
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => { cancelAnimationFrame(frame); document.removeEventListener("keydown", onKeyDown); };
+    return () => { document.removeEventListener("keydown", onKeyDown); };
   }, [modalOpen]);
 
   useEffect(() => {
@@ -570,8 +617,8 @@ export default function Permissions({ organization: activeOrganization = null, p
   const canSave = Boolean(form.user && form.accessTypes.length && (form.employeeScope !== "specific employee" || form.employee) && (form.employeeScope !== "specific timesheet" || (form.employee && form.timesheet)) && (!modalConfig.hasFields || form.fieldMode !== "specific" || form.fields.length) && (form.applyTo !== "custom group" || form.group) && (!form.expiry || form.expiry >= localDateString()));
   const effectiveRules = effectiveUser ? MODULE_CONFIG.flatMap((moduleConfig) => (rules[moduleConfig.key] || []).filter((rule) => organizationPeopleIds.has(rule.user) && rule.user === effectiveUser).map((rule) => ({ rule, moduleConfig }))) : [];
   const effectiveModules = [...new Set(effectiveRules.map(({ rule }) => rule.module))];
-  const effectiveView = <section className="perm-logs-view perm-effective-view"><header className="perm-logs-header"><div className="perm-card-heading"><span className="perm-heading-shield"><ShieldCheck size={21} fill="currentColor"/></span><div><h1>Permissions</h1><p>Manage access for users across modules and resources</p></div></div><nav className="perm-tabs" aria-label="Permissions views"><button type="button" onClick={() => setActiveTab("Modules")}>Resources</button><button type="button" onClick={() => setActiveTab("Access Logs")}>Access Logs</button><button type="button" className="perm-tab-active" aria-current="page">Effective Access</button></nav></header><div className="perm-effective-body"><label className="perm-effective-user">Select User<PermissionPersonPicker id="effective-user-picker" value={effectiveUser} onChange={setEffectiveUser} placeholder="Select user" people={people} scoped={organizationScoped}/></label>{!effectiveUser ? <div className="perm-logs-empty">Select a user to see their access</div> : effectiveRules.length === 0 ? <div className="perm-logs-empty">{personName(effectiveUser)} has no access rules yet</div> : <><p className="perm-effective-summary">{personName(effectiveUser)} has {effectiveRules.length} access rules across {effectiveModules.length} modules.</p><div className="perm-log-table-wrap"><table className="perm-log-table perm-effective-table"><thead><tr><th>Module</th><th>Resource</th><th>Field / Column</th><th>Access</th><th>Expiry</th></tr></thead><tbody>{effectiveModules.map((moduleName) => <React.Fragment key={moduleName}><tr className="perm-effective-group"><th colSpan="5">{moduleName}</th></tr>{effectiveRules.filter(({ rule }) => rule.module === moduleName).map(({ rule, moduleConfig }) => { const expired = Boolean(rule.expiry && rule.expiry <= localDateString()); return <tr key={rule.id} className={expired ? "perm-row-expired" : ""}><td>{moduleName}</td><td>{resourceFor(rule, moduleConfig)}</td><td>{fieldsFor(rule, moduleConfig)}</td><td><div className="perm-access-chips">{accessChips(rule.accessTypes, rule.module)}</div></td><td>{formatDate(rule.expiry)}{expired && <span className="perm-effective-expired">Expired</span>}</td></tr>; })}</React.Fragment>)}</tbody></table></div></>}</div></section>;
-  const logView = <section className="perm-logs-view"><header className="perm-logs-header"><div className="perm-card-heading"><span className="perm-heading-shield"><ShieldCheck size={21} fill="currentColor"/></span><div><h1>Permissions</h1><p>Manage access for users across modules and resources</p></div></div><nav className="perm-tabs" aria-label="Permissions views"><button type="button" onClick={() => setActiveTab("Modules")}>Resources</button><button type="button" className="perm-tab-active" aria-current="page">Access Logs</button><button type="button" onClick={() => setActiveTab("Effective Access")}>Effective Access</button></nav></header><div className="perm-logs-body">{activityLog.length ? <div className="perm-log-table-wrap"><table className="perm-log-table"><thead><tr>{["Time", "Action", "User", "Module", "Resource", "Access", "Performed By"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{activityLog.map((entry) => <tr key={entry.id}><td>{logTime(entry.timestamp)}</td><td><span className={`perm-log-action perm-log-action-${entry.action.toLowerCase()}`}>{entry.action}</span></td><td><span className="perm-user-cell"><b>{personName(entry.userId)}</b><small>{organizationName(personById(entry.userId))}</small></span></td><td>{entry.module}</td><td>{entry.resource}</td><td><div className="perm-access-chips">{accessChips(entry.accessTypes, entry.module)}</div>{entry.expiry && <small className="perm-log-expiry">Expires {formatDate(entry.expiry)}</small>}</td><td><span className="perm-performed-by">{entry.performedBy}</span></td></tr>)}</tbody></table></div> : <div className="perm-logs-empty">No activity yet</div>}</div></section>;
+  const effectiveView = <section className="perm-logs-view perm-effective-view"><header className="perm-logs-header"><div className="perm-card-heading"><span className="perm-heading-shield"><ShieldCheck size={21} fill="currentColor"/></span><div><h1>Permissions</h1><p>Manage access for users across modules and resources</p></div></div><nav className="perm-tabs" aria-label="Permissions views"><button type="button" onClick={() => setActiveTab("Modules")}>Resources</button><button type="button" onClick={() => setActiveTab("Access Logs")}>Access Logs</button><button type="button" className="perm-tab-active" aria-current="page">Effective Access</button></nav></header><div className="perm-effective-body"><label className="perm-effective-user">Select User<PermissionPersonPicker id="effective-user-picker" value={effectiveUser} onChange={setEffectiveUser} placeholder="Select user" people={people}/></label>{!effectiveUser ? <div className="perm-logs-empty">Select a user to see their access</div> : effectiveRules.length === 0 ? <div className="perm-logs-empty">{personName(effectiveUser)} has no access rules yet</div> : <><p className="perm-effective-summary">{personName(effectiveUser)} has {effectiveRules.length} access rules across {effectiveModules.length} modules.</p><div className="perm-log-table-wrap"><table className="perm-log-table perm-effective-table"><thead><tr><th>Module</th><th>Resource</th><th>Field / Column</th><th>Access</th><th>Expiry</th></tr></thead><tbody>{effectiveModules.map((moduleName) => <React.Fragment key={moduleName}><tr className="perm-effective-group"><th colSpan="5">{moduleName}</th></tr>{effectiveRules.filter(({ rule }) => rule.module === moduleName).map(({ rule, moduleConfig }) => { const expired = Boolean(rule.expiry && rule.expiry <= localDateString()); return <tr key={rule.id} className={expired ? "perm-row-expired" : ""}><td>{moduleName}</td><td>{resourceFor(rule, moduleConfig)}</td><td>{fieldsFor(rule, moduleConfig)}</td><td><div className="perm-access-chips">{accessChips(rule.accessTypes, rule.module)}</div></td><td>{formatDate(rule.expiry)}{expired && <span className="perm-effective-expired">Expired</span>}</td></tr>; })}</React.Fragment>)}</tbody></table></div></>}</div></section>;
+  const logView = <section className="perm-logs-view"><header className="perm-logs-header"><div className="perm-card-heading"><span className="perm-heading-shield"><ShieldCheck size={21} fill="currentColor"/></span><div><h1>Permissions</h1><p>Manage access for users across modules and resources</p></div></div><nav className="perm-tabs" aria-label="Permissions views"><button type="button" onClick={() => setActiveTab("Modules")}>Resources</button><button type="button" className="perm-tab-active" aria-current="page">Access Logs</button><button type="button" onClick={() => setActiveTab("Effective Access")}>Effective Access</button></nav></header><div className="perm-logs-body">{activityLog.length ? <div className="perm-log-table-wrap"><table className="perm-log-table"><thead><tr>{["Time", "Action", "User", "Module", "Resource", "Access", "Performed By"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{activityLog.map((entry) => <tr key={entry.id}><td>{logTime(entry.timestamp)}</td><td><span className={`perm-log-action perm-log-action-${entry.action.toLowerCase()}`}>{entry.action}</span></td><td><span className="perm-user-cell"><b>{personName(entry.userId)}</b><small>{organizationName(personById(entry.userId))}</small></span></td><td>{entry.module}</td><td>{entry.resource}</td><td><div className="perm-access-chips">{accessChips(entry.accessTypes, entry.module)}</div>{entry.expiry && <small className="perm-log-expiry">Expires {formatDate(entry.expiry)}</small>}</td><td><span className="perm-performed-by-cell"><span className="perm-performed-by-avatar">{entry.performedBy.split(/\s+/).map((part) => part[0]).join("").slice(0, 2)}</span><span className="perm-performed-by-name">{entry.performedBy}</span></span></td></tr>)}</tbody></table></div> : <div className="perm-logs-empty">No activity yet</div>}</div></section>;
 
   return <main className="perm-page">
     {activeTab === "Access Logs" ? logView : activeTab === "Effective Access" ? effectiveView : <div className="perm-workspace">
@@ -592,14 +639,14 @@ export default function Permissions({ organization: activeOrganization = null, p
           <header className="perm-detail-header"><div className="perm-detail-title"><span className="perm-detail-icon"><config.Icon size={25}/></span><div><h2>{config.title}</h2><p>{config.subtitle}</p></div></div><button type="button" ref={addButtonRef} className="perm-primary-button" onClick={startAdd}><Plus size={18}/>Add Access</button></header>
           <div className="perm-controls">
             <label className="perm-toolbar-search"><span>Search</span><input type="search" placeholder="Search by user" value={currentFilters.search} onChange={(event) => setTableFilters((current) => ({ ...current, [selectedModule]: { ...currentFilters, search: event.target.value } }))}/></label>
-            <label className="perm-toolbar-employee"><span>Select Employee</span>{organizationScoped ? <select value={selectedEmployee} onChange={(event) => setSelections((current) => ({ ...current, [selectedModule]: { ...current[selectedModule], employee: event.target.value } }))}><option value="all">All employees</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select> : <PermissionPersonPicker id={`toolbar-employee-${selectedModule.replace(/[^a-z0-9]/gi, "-")}`} value={selections[selectedModule]?.employee || config.employee} onChange={(employee) => setSelections((current) => ({ ...current, [selectedModule]: { ...current[selectedModule], employee } }))} placeholder="Select Employee" people={people}/>}</label>
+            <label className="perm-toolbar-employee"><span>Select Employee</span><PermissionPersonPicker id={`toolbar-employee-${selectedModule.replace(/[^a-z0-9]/gi, "-")}`} value={selectedEmployee} onChange={(employee) => setSelections((current) => ({ ...current, [selectedModule]: { ...current[selectedModule], employee } }))} placeholder="Select Employee" people={people} includeAll/></label>
             <label className="perm-toolbar-access"><span>Access type</span><select value={currentFilters.access} onChange={(event) => setTableFilters((current) => ({ ...current, [selectedModule]: { ...currentFilters, access: event.target.value } }))}><option>All access</option>{[...ACCESS_TYPES.map((type) => ({ key: type, label: titleCase(type) })), ...advancedTypesFor(selectedModule)].map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}</select></label>
             <label className="perm-toolbar-status"><span>Status</span><select value={currentFilters.status} onChange={(event) => setTableFilters((current) => ({ ...current, [selectedModule]: { ...currentFilters, status: event.target.value } }))}><option>All</option><option>Active</option><option>Expired</option></select></label>
             {hasTableFilters && <button type="button" className="perm-clear-filters" onClick={() => setTableFilters((current) => ({ ...current, [selectedModule]: { search: "", access: "All access", status: "All" } }))}>Clear filters</button>}
           </div>
           {hasTableFilters && <p className="perm-result-count">Showing {visibleRules.length} of {employeeFilteredRules.length} rules</p>}
           <div className="perm-table-wrap"><table className="perm-table"><thead><tr>{config.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>
-            {visibleRules.map((rule) => { const isExpired = Boolean(rule.expiry && rule.expiry <= localDateString()); return <tr key={rule.id} className={isExpired ? "perm-row-expired" : ""}><td><span className={`perm-avatar perm-avatar-${personAvatarIndex(rule.user)}`}>{personName(rule.user).charAt(0)}</span><span className="perm-user-cell"><b>{personName(rule.user)}</b><small>{organizationName(personById(rule.user))}</small></span></td><td>{resourceFor(rule, config)}{rule.id === "ts-1" && <small className="perm-resource-note">(All Columns)</small>}</td>{config.hasFields && <td>{fieldsFor(rule, config)}</td>}<td><div className="perm-access-chips">{orderedAccessTypes(rule.accessTypes, rule.module).map((type) => <span key={type} className={`perm-chip perm-chip-${ACCESS_TYPES.includes(type) ? type : "advanced"}`}>{titleCase(type)}</span>)}<span className={`perm-status-badge${isExpired ? " is-expired" : " is-active"}`}>{isExpired ? "Expired" : "Active"}</span></div>{rule.expiry && <small className="perm-expiry-line">Expires {formatDate(rule.expiry)}</small>}</td><td><div className="perm-row-actions"><button type="button" aria-label={`Edit ${personName(rule.user)} access`} onClick={() => startEdit(rule)}><Pencil size={18}/></button><button type="button" className="perm-delete-action" aria-label={`Delete ${personName(rule.user)} access`} onClick={(event) => openDeleteDialog(event, rule)}><Trash2 size={18}/></button></div></td></tr>; })}
+            {visibleRules.map((rule) => { const isExpired = Boolean(rule.expiry && rule.expiry <= localDateString()); return <tr key={rule.id} className={isExpired ? "perm-row-expired" : ""}><td><span className="perm-employee-cell"><span className={`perm-avatar perm-avatar-${personAvatarIndex(rule.user)}`}>{personName(rule.user).charAt(0)}</span><span className="perm-user-cell"><b>{personName(rule.user)}</b><small>{organizationName(personById(rule.user))}</small></span></span></td><td>{resourceFor(rule, config)}{rule.id === "ts-1" && <small className="perm-resource-note">(All Columns)</small>}</td>{config.hasFields && <td>{fieldsFor(rule, config)}</td>}<td><div className="perm-access-chips">{orderedAccessTypes(rule.accessTypes, rule.module).map((type) => <span key={type} className={`perm-chip perm-chip-${ACCESS_TYPES.includes(type) ? type : "advanced"}`}>{titleCase(type)}</span>)}<span className={`perm-status-badge${isExpired ? " is-expired" : " is-active"}`}>{isExpired ? "Expired" : "Active"}</span></div>{rule.expiry && <small className="perm-expiry-line">Expires {formatDate(rule.expiry)}</small>}</td><td><div className="perm-row-actions"><button type="button" aria-label={`Edit ${personName(rule.user)} access`} onClick={() => startEdit(rule)}><Pencil size={18}/></button><button type="button" className="perm-delete-action" aria-label={`Delete ${personName(rule.user)} access`} onClick={(event) => openDeleteDialog(event, rule)}><Trash2 size={18}/></button></div></td></tr>; })}
             {!visibleRules.length && <tr><td colSpan={config.columns.length} className="perm-no-rules">{moduleRules.length ? "No matching access rules" : "No access rules yet"}</td></tr>}
           </tbody></table></div>
           {!organizationScoped && config.key === "Timesheet" && <aside className="perm-note"><Info size={18}/><p><b>Note</b><span>Kumar can only edit Navin's Timesheet. &nbsp;Ravi can edit only the Working Hours column.</span></p></aside>}
@@ -609,13 +656,13 @@ export default function Permissions({ organization: activeOrganization = null, p
 
     {modalOpen && <div className="perm-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal(); }}>
       <section className="perm-modal" role="dialog" aria-modal="true" aria-labelledby="perm-modal-title" ref={dialogRef}>
-        <header className="perm-modal-header"><span className="perm-modal-plus"><Plus size={25}/></span><div><h2 id="perm-modal-title">{editingRuleId ? "Edit Access" : "Add Access"}</h2><p>Grant specific permission for a module, resource and field</p></div><button type="button" className="perm-modal-close" aria-label="Close" onClick={closeModal}><X size={22}/></button></header>
+        <header className="perm-modal-header"><span className="perm-modal-plus"><Plus size={25}/></span><div><h2 id="perm-modal-title">{editingRuleId ? "Edit Access" : "Add Access"}</h2><p>Grant specific permission for a resource and field</p></div><button type="button" className="perm-modal-close" aria-label="Close" onClick={closeModal}><X size={22}/></button></header>
         <div className={`perm-modal-grid${modalConfig.hasFields ? " perm-modal-has-fields" : " perm-modal-no-fields"}`}>
           <div className="perm-form-column">
-            <label className="perm-field-label">Grant Access To<PermissionPersonPicker id="grant-user-picker" value={form.user} onChange={(user) => changeForm("user", user)} placeholder="Select user" focusRequest={pickerFocusRequest} people={people} scoped={organizationScoped}/></label>
-            <fieldset className="perm-fieldset"><legend>1. Select Module</legend><label className="perm-module-select"><span className="perm-module-select-icon"><modalConfig.Icon size={21}/></span><select value={form.module} onChange={(event) => changeModalModule(event.target.value)}>{MODULE_CONFIG.map((item) => <option key={item.key} value={item.key}>{item.key}</option>)}</select><ChevronRight size={17}/></label></fieldset>
+            <label className="perm-field-label">Grant Access To<PermissionPersonPicker id="grant-user-picker" value={form.user} onChange={(user) => changeForm("user", user)} placeholder="Select user" people={people}/></label>
+            <fieldset className="perm-fieldset"><legend>1. Select Resource</legend><label className="perm-module-select"><span className="perm-module-select-icon"><modalConfig.Icon size={21}/></span><select value={form.module} onChange={(event) => changeModalModule(event.target.value)}>{MODULE_CONFIG.map((item) => <option key={item.key} value={item.key}>{item.key}</option>)}</select><ChevronRight size={17}/></label></fieldset>
             <fieldset className="perm-fieldset"><legend>2. Select Employee / Resource</legend><div className="perm-radio-list">
-              {[{ value: "all", label: "All Employees" }, { value: "specific employee", label: "Specific Employee" }, ...(modalConfig.hasFields ? [{ value: "specific timesheet", label: "Specific Timesheet" }] : [])].map((option) => <label className="perm-radio-option" key={option.value}><input type="radio" name="perm-resource-scope" checked={form.employeeScope === option.value} onChange={() => changeForm("employeeScope", option.value)}/><span>{option.label}</span>{option.value === "specific employee" && form.employeeScope === option.value && <PermissionPersonPicker id={`form-employee-picker-${option.value.replace(/[^a-z0-9]/gi, "-")}`} value={form.employee} onChange={(employee) => changeForm("employee", employee)} placeholder="Select Employee" people={people} scoped={organizationScoped}/>}{option.value === "specific timesheet" && form.employeeScope === option.value && <><PermissionPersonPicker id="form-timesheet-employee-picker" value={form.employee} onChange={(employee) => { changeForm("employee", employee); changeForm("timesheet", ""); }} placeholder="Select Employee" people={people} scoped={organizationScoped}/><select aria-label="Select Timesheet (Optional)" value={form.timesheet} onChange={(event) => changeForm("timesheet", event.target.value)}><option value="">Select Timesheet (Optional)</option>{specificTimesheet.map((item) => <option key={item}>{item}</option>)}</select></>}</label>)}
+              {[{ value: "all", label: "All Employees" }, { value: "specific employee", label: "Specific Employee" }, ...(modalConfig.hasFields ? [{ value: "specific timesheet", label: "Specific Timesheet" }] : [])].map((option) => <label className="perm-radio-option" key={option.value}><input type="radio" name="perm-resource-scope" checked={form.employeeScope === option.value} onChange={() => changeForm("employeeScope", option.value)}/><span>{option.label}</span>{option.value === "specific employee" && form.employeeScope === option.value && <PermissionPersonPicker id={`form-employee-picker-${option.value.replace(/[^a-z0-9]/gi, "-")}`} value={form.employee} onChange={(employee) => changeForm("employee", employee)} placeholder="Select Employee" people={people}/>}{option.value === "specific timesheet" && form.employeeScope === option.value && <><PermissionPersonPicker id="form-timesheet-employee-picker" value={form.employee} onChange={(employee) => { changeForm("employee", employee); changeForm("timesheet", ""); }} placeholder="Select Employee" people={people}/><select aria-label="Select Timesheet (Optional)" value={form.timesheet} onChange={(event) => changeForm("timesheet", event.target.value)}><option value="">Select Timesheet (Optional)</option>{specificTimesheet.map((item) => <option key={item}>{item}</option>)}</select></>}</label>)}
             </div></fieldset>
             <fieldset className="perm-fieldset"><legend>3. Select Access Type</legend>
               <label className="perm-role-label">Role<select value={form.role} onChange={(event) => { const role = event.target.value; setForm((current) => ({ ...current, role, accessTypes: role === "Custom" ? current.accessTypes : [...ROLE_PRESETS[role]] })); }}><option>Viewer</option><option>Editor</option><option>Manager</option><option>Custom</option></select></label>
@@ -634,7 +681,7 @@ export default function Permissions({ organization: activeOrganization = null, p
             <label className="perm-field-label perm-expiry-field">Expires On (Optional)<input type="date" min={localDateString()} value={form.expiry || ""} onChange={(event) => changeForm("expiry", event.target.value)}/><small>Leave empty for no expiry.</small></label>
           </div>
 
-          <aside className="perm-summary-card"><header><span><ShieldCheck size={22} fill="currentColor"/></span><h3>Access Summary</h3></header><dl><dt>Module</dt><dd>{form.module}</dd><dt>Employee</dt><dd>{form.employeeScope === "all" ? "All Employees" : form.employee ? `${personName(form.employee)} (${organizationName(personById(form.employee))})` : "Not selected"}</dd><dt>Access Type</dt><dd>{summaryAccess}</dd>{modalConfig.hasFields && <><dt>Fields</dt><dd>{summaryFields}</dd></>}<dt>Scope</dt><dd>{summaryScope}</dd><dt>Expires</dt><dd>{formatDate(form.expiry)}</dd></dl><div className="perm-success"><span><Check size={18}/></span><p>{confirmation}</p></div></aside>
+          <aside className="perm-summary-card"><header><span><ShieldCheck size={22} fill="currentColor"/></span><h3>Access Summary</h3></header><dl><dt>Resource</dt><dd>{form.module}</dd><dt>Employee</dt><dd>{form.employeeScope === "all" ? "All Employees" : form.employee ? `${personName(form.employee)} (${organizationName(personById(form.employee))})` : "Not selected"}</dd><dt>Access Type</dt><dd>{summaryAccess}</dd>{modalConfig.hasFields && <><dt>Fields</dt><dd>{summaryFields}</dd></>}<dt>Scope</dt><dd>{summaryScope}</dd><dt>Expires</dt><dd>{formatDate(form.expiry)}</dd></dl><div className="perm-success"><span><Check size={18}/></span><p>{confirmation}</p></div></aside>
         </div>
         {activeConflict && <aside className="perm-conflict-warning" role="status"><p><Info size={17}/><span>{personName(form.user)} already has access to {resourceFor(activeConflict, modalConfig)}: {orderedAccessTypes(activeConflict.accessTypes, activeConflict.module).map(titleCase).join(" + ")}.</span></p><div><label><input type="radio" name="perm-conflict-resolution" value="update" checked={conflictResolution === "update"} onChange={() => setConflictResolution("update")}/>Update existing rule</label><label><input type="radio" name="perm-conflict-resolution" value="separate" checked={conflictResolution === "separate"} onChange={() => setConflictResolution("separate")}/>Add as a separate rule</label></div></aside>}
         <footer className="perm-modal-footer"><button type="button" className="perm-secondary-button" onClick={closeModal}>Cancel</button><button type="button" className="perm-primary-button" disabled={!canSave} onClick={saveRule}><Check size={18}/>Save Access</button></footer>
