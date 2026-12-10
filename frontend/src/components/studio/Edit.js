@@ -1554,11 +1554,6 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
     commit((sl) => { const i = sl.findIndex((x) => x.id === selId), a = [...sl]; a.splice(i + 1, 0, ...imp.ok); return a; });
     setSelId(imp.ok[0].id); setImp(null); flash(`${n} question${n === 1 ? "" : "s"} added`);
   };
-  const exportJson = () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({ course: title, brand, slides }, null, 2)], { type: "application/json" }));
-    a.download = `${title.replace(/\s+/g, "-").toLowerCase() || "course"}.json`; a.click(); flash("Exported as JSON");
-  };
 
   /* shortcuts (ignored while typing) */
   useEffect(() => {
@@ -1724,7 +1719,6 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
         <div className="pe-right">
           <button className="pe-btn" onClick={() => saveNow(true)} title="Save (Ctrl+S)"><Ic n="check" size={15} /> Save</button>
           <button className="pe-btn" onClick={() => { if (empty) return flash("Add a slide first to preview"); saveNow(); onPreview(slides.findIndex((x) => x.id === selId)); }}><Ic n="eye" size={15} /> Preview</button>
-          <button className="pe-btn" onClick={exportJson}><Ic n="dl" size={15} /> Export</button>
           <button className="pe-btn pe-primary" onClick={publishCheck}><Ic n="send" size={15} /> Publish</button>
         </div>
       </header>
