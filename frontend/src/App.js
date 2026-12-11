@@ -79,6 +79,7 @@ import TemplatesPage from "./components/studio/TemplatesPage";
 import QuestionBank from "./components/studio/QuestionBank";
 import { CertificateEditor } from "./components/studio/Certificate";
 import { PermissionsProvider, useHasPermission } from "./components/permissionSystem";
+import CoursesPage from "./components/CoursesPage";
 
 function PermissionRoute({ permission, children }) {
   const allowed = useHasPermission(permission);
@@ -131,6 +132,7 @@ const AppLayout = () => {
     "/templatesstudio",
     "/questions",
     "/certificate",
+    "/CoursesPage",
   ];
 
   const hideNavbarRoutes = [
@@ -162,6 +164,7 @@ const AppLayout = () => {
     "/templatesstudio",
     "/questions",
     "/certificate",
+    "/CoursesPage",
   ];
 
   const hideFooter = hideFooterRoutes.includes(location.pathname);
@@ -348,6 +351,8 @@ const AppLayout = () => {
           />
 
          <Route path="/questions" element={<AdminLayout><QuestionBank /></AdminLayout>} />
+         <Route path="/CoursesPage" element={<AdminLayout><CoursesPage /></AdminLayout>} />
+         
 
            <Route
   path="/certificate"

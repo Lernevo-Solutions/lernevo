@@ -68,7 +68,7 @@ export const ROUTE_MAP = {
   "Settings": "/settings",
   // Content Studio section (change these paths to match your router)
   "overview": "/homestudio",
-  "Courses": "/courses",
+
   "Content Creation": "/courses",   // Content Studio > Content Creation opens the course.js page
   Templates: "/templatesstudio",
   "Question Bank": "/questions",
@@ -133,7 +133,7 @@ export const NAV_SECTIONS = [
     items: [
       // same page as Content Studio > Courses, but the ?from=learning makes the URL unique,
       // so the sidebar knows which "Courses" to highlight
-      { icon: FilePlus, label: "Courses", path: "/courses?from=learning" },
+     { icon: FilePlus, label: "Courses", path: "/CoursesPage" },
       { icon: Library, label: "Library" },
       { icon: GraduationCap, label: "Curriculum" },
     ],

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useOrganizations } from "./Orgstore";
+import { catalogActions, catalogPreset } from "./accessCatalog";
 
 const PERMISSION_STORAGE_PREFIX = "lernevo:iam-permissions:v1:";
 const ACTIVE_ORGANIZATION_KEY = "lv-permissions-active-organization";
@@ -26,15 +27,15 @@ export const PERMISSION_SECTIONS = [
   },
   {
     id: "hr-operations", label: "HR Operations", modules: [
-      definition("scheduler", "Scheduler", "hr-operations", [["view", "View schedules"], ["teams.create", "Create teams"], ["teams.update", "Update teams"], ["teams.delete", "Delete teams"], ["managers.create", "Create managers"], ["managers.update", "Update managers"], ["managers.delete", "Delete managers"], ["schedule.create", "Create schedule entries"], ["schedule.update", "Update schedule entries"], ["schedule.delete", "Delete schedule entries"], ["export", "Export schedules"]], "/timesheet?tab=scheduler"),
-      definition("timesheets", "Timesheets", "hr-operations", [["view", "View timesheets"], ["create", "Create timesheet entries"], ["update", "Update timesheet entries"], ["delete", "Delete timesheet entries"], ["approve", "Approve timesheets"], ["reject", "Reject timesheets"], ["export", "Export timesheets"]], "/timesheet?tab=timesheet"),
-      definition("leave", "Leave and Permissions", "hr-operations", [["view", "View leave requests"], ["create", "Create leave requests"], ["update", "Update leave requests"], ["delete", "Delete leave requests"], ["approve", "Approve leave requests"], ["reject", "Reject leave requests"], ["export", "Export leave records"]], "/leave-permission"),
-      definition("payslips", "Payslips", "hr-operations", [["view", "View payslips"], ["generate", "Generate payslips"], ["update", "Update payslips"], ["delete", "Delete payslips"], ["approve", "Approve payslips"], ["download", "Download payslips"], ["export", "Export payslips"]], "/payslip"),
+      definition("scheduler", "Scheduler", "hr-operations", catalogActions("Scheduler"), "/timesheet?tab=scheduler"),
+      definition("timesheets", "Timesheets", "hr-operations", catalogActions("Timesheet"), "/timesheet?tab=timesheet"),
+      definition("leave", "Leave and Permissions", "hr-operations", catalogActions("Leave & Permissions"), "/leave-permission"),
+      definition("payslips", "Payslips", "hr-operations", catalogActions("Payslip"), "/payslip"),
       definition("compliance_documents", "Compliance Documents", "hr-operations", [["view", "View compliance documents"], ["upload", "Upload documents"], ["update", "Update documents"], ["delete", "Delete documents"], ["approve", "Approve documents"], ["download", "Download documents"]], "/document"),
       definition("performance", "Performance Review", "hr-operations", [["view", "View performance reviews"], ["create", "Create reviews"], ["update", "Update reviews"], ["delete", "Delete reviews"], ["approve", "Approve reviews"], ["export", "Export reviews"]], "/performance"),
       definition("goals", "Goals Review", "hr-operations", [["view", "View goals"], ["create", "Create goals"], ["update", "Update goals"], ["delete", "Delete goals"], ["approve", "Approve goals"], ["export", "Export goals"]], "/goals"),
       definition("job_portal", "Job Portal", "hr-operations", [["view", "View job portal"], ["create", "Create job postings"], ["update", "Update job postings"], ["delete", "Delete job postings"], ["publish", "Publish job postings"], ["applicants.update", "Update applicant status"], ["export", "Export applicants"]], "/jobportal"),
-      definition("onboarding", "Onboarding", "hr-operations", [["view", "View onboarding"], ["create", "Create onboarding records"], ["update", "Update onboarding records and tasks"], ["delete", "Delete onboarding records"], ["documents.manage", "Manage onboarding documents"], ["orientation.manage", "Manage orientations"], ["messages.send", "Send onboarding messages"]], "/onboarding"),
+      definition("onboarding", "Onboarding", "hr-operations", catalogActions("Onboarding"), "/onboarding"),
       definition("offboarding", "Offboarding", "hr-operations", [["view", "View offboarding"], ["create", "Create offboarding records"], ["update", "Update offboarding records"], ["delete", "Delete offboarding records"], ["relieve", "Mark employees as relieved"], ["reopen", "Reopen offboarding"], ["settlement.update", "Update final settlements"]], "/offboarding"),
       definition("hr_reports", "HR Reports", "hr-operations", [["view", "View HR reports"], ["export", "Export reports"], ["print", "Print reports"]], "/hrreport"),
       definition("settings", "Settings", "hr-operations", [["view", "View settings"], ["update", "Update settings"]], "/settings"),
@@ -48,7 +49,7 @@ const roleDefaults = {
   "super-admin": ALL_PERMISSION_KEYS,
   "organization-admin": ALL_PERMISSION_KEYS,
   "org-admin": ALL_PERMISSION_KEYS,
-  manager: ["scheduler.view", "timesheets.view", "timesheets.approve", "user_assignments.view"],
+  manager: [...catalogPreset("Scheduler", "Viewer"), ...catalogPreset("Timesheet", "Viewer"), "timesheets.approve", "user_assignments.view"],
   employee: [],
 };
 
