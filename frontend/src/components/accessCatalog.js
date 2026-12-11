@@ -338,6 +338,90 @@ export const ACCESS_CATALOG = {
       delete: ["delete"],
     },
   },
+
+  /* ======================= ORGANIZATION & PEOPLE ======================= */
+  // Keys here are FULL permission keys (they already exist in permissionSystem.js), colours come from the action.
+  "Organization & People": {
+    permissionModule: null,
+    fullKeys: true,
+    toneBy: "action",
+    groups: [
+      {
+        id: "organizations", label: "Organizations", short: "Organizations", icon: "Building2", tone: "view",
+        items: [
+          it("organizations.view", "View organizations", "Organization list and details"),
+          it("organizations.employees.view", "View employee directory", "See the people inside an organization", "low", { requires: ["organizations.view"] }),
+          it("organizations.create", "Create organizations", "Add a new organization", "medium", { requires: ["organizations.view"] }),
+          it("organizations.update", "Update organization details", "Name, address and settings", "medium", { requires: ["organizations.view"] }),
+          it("organizations.employees.create", "Add organization employees", "Add people to an organization", "medium", { requires: ["organizations.employees.view"] }),
+          it("organizations.records.manage", "Manage workspace records", "Records inside the organization workspace", "medium", { requires: ["organizations.view"] }),
+          it("organizations.status.change", "Change organization status", "Activate or deactivate an organization", "high", { requires: ["organizations.update"] }),
+          it("organizations.delete", "Delete organizations", "Permanently remove an organization", "high", { requires: ["organizations.update"] }),
+        ],
+      },
+      {
+        id: "users", label: "Users", short: "Users", icon: "Users", tone: "view",
+        items: [
+          it("users.view", "View users", "User list and profiles"),
+          it("users.create", "Create users", "Invite or add a user", "medium", { requires: ["users.view"] }),
+          it("users.update", "Update users", "Edit user details", "medium", { requires: ["users.view"] }),
+          it("users.status.change", "Change user status", "Activate, deactivate or suspend a user", "high", { requires: ["users.update"] }),
+          it("users.delete", "Delete users", "Permanently remove a user", "high", { requires: ["users.update"] }),
+        ],
+      },
+      {
+        id: "user_assignments", label: "User Assignments", short: "Assignments", icon: "UserCog", tone: "view",
+        items: [
+          it("user_assignments.view", "View user assignments", "Who is assigned to what"),
+          it("user_assignments.create", "Create assignments", "Assign a user to a role or team", "medium", { requires: ["user_assignments.view"] }),
+          it("user_assignments.update", "Update assignments", "Change an existing assignment", "medium", { requires: ["user_assignments.view"] }),
+          it("user_assignments.import", "Import assignments", "Bulk upload from a file", "high", { requires: ["user_assignments.create"] }),
+          it("user_assignments.export", "Export assignments", "Download assignments as a file", "medium", { requires: ["user_assignments.view"] }),
+          it("user_assignments.delete", "Delete assignments", "Remove an assignment", "high", { requires: ["user_assignments.update"] }),
+        ],
+      },
+      {
+        id: "job_codes", label: "Job Codes", short: "Job Codes", icon: "Briefcase", tone: "view",
+        items: [
+          it("job_codes.view", "View job codes", "Job code list"),
+          it("job_codes.create", "Create job codes", "Add a new job code", "medium", { requires: ["job_codes.view"] }),
+          it("job_codes.update", "Update job codes", "Edit a job code", "medium", { requires: ["job_codes.view"] }),
+          it("job_codes.status.change", "Change job code status", "Activate or deactivate a job code", "medium", { requires: ["job_codes.update"] }),
+          it("job_codes.delete", "Delete job codes", "Remove a job code", "high", { requires: ["job_codes.update"] }),
+        ],
+      },
+      {
+        id: "roles", label: "Roles & Responsibilities", short: "Roles", icon: "ShieldCheck", tone: "view",
+        items: [
+          it("roles.view", "View roles", "Roles and what they cover"),
+          it("roles.create", "Create custom roles", "Define a new role", "medium", { requires: ["roles.view"] }),
+          it("roles.update", "Update custom roles", "Edit a custom role", "medium", { requires: ["roles.view"] }),
+          it("roles.assignments.manage", "Manage support assignments", "Assistants and support roles", "medium", { requires: ["roles.view"] }),
+          it("roles.delete", "Delete custom roles", "Remove a custom role", "high", { requires: ["roles.update"] }),
+        ],
+      },
+      {
+        id: "permissions", label: "Permissions", short: "Permissions", icon: "KeyRound", tone: "view",
+        items: [
+          it("permissions.view", "View permission settings", "See who can do what"),
+          it("permissions.configure", "Configure role permissions", "Change what a role is allowed to do", "high", { requires: ["permissions.view"] }),
+          it("permissions.reset", "Reset role permissions", "Restore a role's default permissions", "high", { requires: ["permissions.view"] }),
+        ],
+      },
+    ],
+    presets: {
+      Viewer: ["organizations.view", "organizations.employees.view", "users.view", "user_assignments.view", "job_codes.view", "roles.view", "permissions.view"],
+      "People Manager": ["organizations.view", "organizations.employees.view", "users.view", "users.create", "users.update", "users.status.change", "user_assignments.view", "user_assignments.create", "user_assignments.update", "user_assignments.import", "user_assignments.export", "job_codes.view", "roles.view", "permissions.view"],
+      "Org Manager": ["organizations.view", "organizations.employees.view", "organizations.create", "organizations.update", "organizations.employees.create", "organizations.records.manage", "organizations.status.change", "users.view", "user_assignments.view", "job_codes.view", "job_codes.create", "job_codes.update", "job_codes.status.change", "roles.view", "permissions.view"],
+      "Access Admin": ["organizations.view", "users.view", "user_assignments.view", "job_codes.view", "roles.view", "roles.create", "roles.update", "roles.assignments.manage", "permissions.view", "permissions.configure", "permissions.reset"],
+      "Full Access": "ALL",
+    },
+    legacy: {
+      view: ["organizations.view", "organizations.employees.view", "users.view", "user_assignments.view", "job_codes.view", "roles.view", "permissions.view"],
+      edit: ["organizations.create", "organizations.update", "users.create", "users.update", "user_assignments.create", "user_assignments.update", "job_codes.create", "job_codes.update", "roles.create", "roles.update"],
+      delete: ["organizations.delete", "users.delete", "user_assignments.delete", "job_codes.delete", "roles.delete"],
+    },
+  },
 };
 
 /* Modules without a catalog yet keep the original three access types */
@@ -360,7 +444,15 @@ export function accessLabel(moduleKey, key) {
 }
 
 // chip colour: view | edit | delete | approve | data | team
+export function actionTone(key) {
+  if (/(^|\.)delete$/.test(key)) return "delete";
+  if (/(^|\.)view$/.test(key)) return "view";
+  if (/(status\.change|configure|reset)$/.test(key)) return "approve";
+  if (/(import|export)$/.test(key)) return "data";
+  return "edit";
+}
 export function accessTone(moduleKey, key) {
+  if (getCatalog(moduleKey)?.toneBy === "action") return actionTone(key);
   if (getCatalog(moduleKey)) {
     if (/(^|\.)delete$/.test(key)) return "delete";
     return findAccessItem(moduleKey, key)?.group.tone || "view";
@@ -409,7 +501,7 @@ export function migrateAccessTypes(moduleKey, types = []) {
   if (!catalog || !types.some((type) => ["view", "edit", "delete"].includes(type)) || types.some((type) => !["view", "edit", "delete"].includes(type))) return types;
   const out = new Set();
   types.forEach((type) => (catalog.legacy[type] || []).forEach((key) => out.add(key)));
-  if (out.size && !out.has("view")) { out.add("view"); }
+  if (out.size && !out.has("view") && findAccessItem(moduleKey, "view")) { out.add("view"); }
   return catalogItems(moduleKey).map((item) => item.key).filter((key) => out.has(key));
 }
 
@@ -417,8 +509,42 @@ export function migrateAccessTypes(moduleKey, types = []) {
 export const catalogActions = (moduleKey) => catalogItems(moduleKey).map((item) => [item.key, item.label]);
 /** default role permission keys, e.g. catalogPreset("Timesheet","Viewer") => ["timesheets.view", ...] */
 export function catalogPreset(moduleKey, presetName) {
-  const prefix = getCatalog(moduleKey).permissionModule;
-  return (presetMap(moduleKey)[presetName] || []).map((key) => `${prefix}.${key}`);
+  const catalog = getCatalog(moduleKey);
+  return (presetMap(moduleKey)[presetName] || []).map((key) => (catalog.fullKeys ? key : `${catalog.permissionModule}.${key}`));
 }
 
 export const hasSensitiveAccess = (moduleKey, keys = []) => keys.some((key) => findAccessItem(moduleKey, key)?.risk === "high");
+
+/* ---------------- tone legend, per-area levels (used by the matrix + popup) ---------------- */
+export const TONE_LABELS = { view: "View", edit: "Create / Edit", approve: "Status & Control", data: "Import / Export", team: "Team & Setup", delete: "Delete" };
+export const TONE_LETTERS = { view: "V", edit: "E", approve: "C", data: "X", team: "T", delete: "D" };
+export const TONE_ORDER = ["view", "edit", "approve", "data", "team", "delete"];
+export const LEVELS = [["none", "None"], ["view", "View"], ["edit", "Edit"], ["full", "Full"]];
+
+export const tonesInCatalog = (moduleKey) => TONE_ORDER.filter((tone) => catalogItems(moduleKey).some((item) => accessTone(moduleKey, item.key) === tone));
+
+/** [{tone, count, total, labels[]}] for one group, given the selected keys */
+export function groupToneSummary(moduleKey, group, selected) {
+  return TONE_ORDER.map((tone) => {
+    const all = group.items.filter((item) => accessTone(moduleKey, item.key) === tone);
+    const on = all.filter((item) => selected.includes(item.key));
+    return { tone, count: on.length, total: all.length, labels: on.map((item) => item.label) };
+  }).filter((entry) => entry.total > 0);
+}
+
+export function groupLevelKeys(moduleKey, group, level) {
+  if (level === "none") return [];
+  if (level === "full") return group.items.map((item) => item.key);
+  const allowed = level === "view" ? ["view"] : ["view", "edit"];
+  return group.items.filter((item) => allowed.includes(accessTone(moduleKey, item.key))).map((item) => item.key);
+}
+
+export function currentGroupLevel(moduleKey, group, selected) {
+  const on = group.items.map((item) => item.key).filter((key) => selected.includes(key));
+  if (!on.length) return "none";
+  for (const level of ["view", "edit", "full"]) {
+    const keys = groupLevelKeys(moduleKey, group, level);
+    if (keys.length === on.length && keys.every((key) => on.includes(key))) return level;
+  }
+  return "custom";
+}
