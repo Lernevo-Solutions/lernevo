@@ -411,9 +411,9 @@ export const ACCESS_CATALOG = {
     ],
     presets: {
       Viewer: ["organizations.view", "organizations.employees.view", "users.view", "user_assignments.view", "job_codes.view", "roles.view", "permissions.view"],
-      "People Manager": ["organizations.view", "organizations.employees.view", "users.view", "users.create", "users.update", "users.status.change", "user_assignments.view", "user_assignments.create", "user_assignments.update", "user_assignments.import", "user_assignments.export", "job_codes.view", "roles.view", "permissions.view"],
-      "Org Manager": ["organizations.view", "organizations.employees.view", "organizations.create", "organizations.update", "organizations.employees.create", "organizations.records.manage", "organizations.status.change", "users.view", "user_assignments.view", "job_codes.view", "job_codes.create", "job_codes.update", "job_codes.status.change", "roles.view", "permissions.view"],
-      "Access Admin": ["organizations.view", "users.view", "user_assignments.view", "job_codes.view", "roles.view", "roles.create", "roles.update", "roles.assignments.manage", "permissions.view", "permissions.configure", "permissions.reset"],
+      "Staff Editor": ["organizations.view", "organizations.employees.view", "users.view", "users.create", "users.update", "users.status.change", "user_assignments.view", "user_assignments.create", "user_assignments.update", "user_assignments.import", "user_assignments.export", "job_codes.view", "roles.view", "permissions.view"],
+      "Organization Editor": ["organizations.view", "organizations.employees.view", "organizations.create", "organizations.update", "organizations.employees.create", "organizations.records.manage", "organizations.status.change", "users.view", "user_assignments.view", "job_codes.view", "job_codes.create", "job_codes.update", "job_codes.status.change", "roles.view", "permissions.view"],
+      "Roles Editor": ["organizations.view", "users.view", "user_assignments.view", "job_codes.view", "roles.view", "roles.create", "roles.update", "roles.assignments.manage", "permissions.view", "permissions.configure", "permissions.reset"],
       "Full Access": "ALL",
     },
     legacy: {
@@ -423,6 +423,19 @@ export const ACCESS_CATALOG = {
     },
   },
 };
+
+// Hidden until the page can actually control them
+const HIDDEN = {
+  Timesheet: ["reject", "export", "print", "delete", "reopen", "lock"],
+  Scheduler: ["view.all_teams", "schedule.reassign", "schedule.notify", "export", "acknowledgements.view"],
+  "Organization & People": ["permissions.view", "permissions.configure", "permissions.reset"],
+};
+Object.entries(HIDDEN).forEach(([moduleKey, hidden]) => {
+  const c = ACCESS_CATALOG[moduleKey];
+  const keep = (keys) => (keys === "ALL" ? keys : keys.filter((k) => !hidden.includes(k)));
+  c.groups = c.groups.map((g) => ({ ...g, items: g.items.filter((i) => !hidden.includes(i.key)) })).filter((g) => g.items.length);
+  [c.presets, c.legacy].forEach((map) => Object.keys(map).forEach((name) => { map[name] = keep(map[name]); }));
+});
 
 /* Modules without a catalog yet keep the original three access types */
 export const GENERIC_ACCESS = [

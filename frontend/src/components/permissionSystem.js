@@ -7,6 +7,45 @@ const ACTIVE_ORGANIZATION_KEY = "lv-permissions-active-organization";
 const PERMISSIONS_CHANGED_EVENT = "lv-permissions";
 const USER_OVERRIDES_KEY = "__userOverrides";
 
+const USER_GRANTS_KEY = "lernevo:user-grants:v1";
+const TEST_USER_KEY = "lv-test-user";
+const readJson = (key) => { try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch { return {}; } };
+export const getTestUser = () => { try { return localStorage.getItem(TEST_USER_KEY) || ""; } catch { return ""; } };
+export function setTestUser(name) {
+  try { if (name) localStorage.setItem(TEST_USER_KEY, name); else localStorage.removeItem(TEST_USER_KEY); } catch { /* unavailable */ }
+  window.dispatchEvent(new Event("lv-permissions"));
+}
+/** Saves what the Permissions page gave to each person (Timesheet + Scheduler). */
+export function saveUserGrants(rulesByModule) {
+  const next = {};
+  // people managed before stay managed, so removing everything means no access
+  Object.keys(readJson(USER_GRANTS_KEY)).forEach((name) => { next[name] = {}; });
+  [["Timesheet", "timesheets"], ["Scheduler", "scheduler"]].forEach(([moduleKey, prefix]) => {
+    (rulesByModule[moduleKey] || []).forEach((r) => {
+      const grants = (next[r.user.toLowerCase()] ||= {});
+      r.accessTypes.forEach((type) => {
+        const key = `${prefix}.${type}`;
+        const expiry = r.expiry || "";
+        if (!(key in grants) || !expiry || (grants[key] && expiry > grants[key])) grants[key] = expiry;
+      });
+    });
+  });
+  try { localStorage.setItem(USER_GRANTS_KEY, JSON.stringify(next)); } catch { /* unavailable */ }
+  window.dispatchEvent(new Event("lv-permissions"));
+}
+/** true / false when the person is managed on the Permissions page, otherwise null (role decides). */
+function userGrant(permissionKey) {
+  if (!/^(timesheets|scheduler)\./.test(permissionKey)) return null;
+  const user = readJson("lernevo_user");
+  const name = String(getTestUser() || user.name || user.full_name || "").trim().toLowerCase();
+  const grants = readJson(USER_GRANTS_KEY)[name];
+  if (!grants) return null;
+  if (!(permissionKey in grants)) return false;
+  const d = new Date();
+  const today = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return !grants[permissionKey] || grants[permissionKey] >= today;
+}
+
 const organizationKey = (organization) => String(organization?.id || String(organization?.name || "demo-organization").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "demo-organization");
 const organizationStorageKey = (organization) => `${PERMISSION_STORAGE_PREFIX}${encodeURIComponent(organizationKey(organization))}`;
 const roleKeyFromName = (name) => String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -49,7 +88,7 @@ const roleDefaults = {
   "super-admin": ALL_PERMISSION_KEYS,
   "organization-admin": ALL_PERMISSION_KEYS,
   "org-admin": ALL_PERMISSION_KEYS,
-  manager: [...catalogPreset("Scheduler", "Viewer"), ...catalogPreset("Timesheet", "Viewer"), "timesheets.approve", "user_assignments.view"],
+  manager: [...catalogPreset("Scheduler", "Viewer"), ...catalogPreset("Timesheet", "Viewer"), "timesheets.approve", "timesheets.approve.bulk", "user_assignments.view"],
   employee: [],
 };
 
@@ -143,7 +182,7 @@ export function PermissionsProvider({ children }) {
     setOrganizationId(nextId);
     window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
   }, []);
-  const hasPermission = useCallback((permissionKey) => permissions.has(permissionKey), [permissions]);
+  const hasPermission = useCallback((permissionKey) => userGrant(permissionKey) ?? permissions.has(permissionKey), [permissions, revision]);
   const saveRolePermissions = useCallback((targetRoleId, nextPermissions) => {
     const next = { ...readOrganizationPermissions(organization), [targetRoleId]: nextPermissions };
     try { localStorage.setItem(organizationStorageKey(organization), JSON.stringify(next)); } catch { /* browser storage may be unavailable */ }

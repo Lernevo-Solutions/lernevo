@@ -318,6 +318,7 @@ function Pager({ page, total, size = PAGE_SIZE, label, onPage, compact }) {
    Plan popup (super admin): create for a person / whole team, or edit
    --------------------------------------------------------------------- */
 function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose, canCreate, canUpdate, canDelete }) {
+  const { hasPermission } = usePermissionSystem();
   const editing = Boolean(plan);
   const [target, setTarget] = useState(
     editing ? `e:${plan.empId}` : prefill && prefill.empId ? `e:${prefill.empId}` : people[0] ? `e:${people[0].id}` : ""
@@ -354,7 +355,7 @@ function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose, ca
         <label className="sc-f">
           <span>Assign to</span>
           <select value={target} onChange={(e) => setTarget(e.target.value)} disabled={editing}>
-            {teamsWithPeople.length > 0 && !editing && (
+            {teamsWithPeople.length > 0 && !editing && hasPermission("scheduler.schedule.assign_team") && (
               <optgroup label="Whole team">
                 {teamsWithPeople.map((t) => (
                   <option key={t.id} value={`t:${t.id}`}>👥 {t.name} ({people.filter((e) => e.team === t.id).length} people)</option>
@@ -417,6 +418,7 @@ function PlanModal({ plan, prefill, people, teams, onSave, onDelete, onClose, ca
    Day popup (super admin): everything planned for one person on one day
    --------------------------------------------------------------------- */
 function DayModal({ emp, date, items, onEdit, onAdd, onClose, canEdit, canCreate }) {
+  const { hasPermission } = usePermissionSystem();
   useEscape(onClose);
   const mins = items.reduce((a, p) => a + toMin(p.end) - toMin(p.start), 0);
   const hrs = `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ""}`;
@@ -440,7 +442,7 @@ function DayModal({ emp, date, items, onEdit, onAdd, onClose, canEdit, canCreate
                 <span className="sc-time"><b>{clock(p.start)}</b><small>{clock(p.end)}</small></span>
                 <span className="sc-body">
                   <b>{PLAN_TYPES[p.type].icon} {p.title}</b>
-                  <small>{PLAN_TYPES[p.type].label}{p.note ? ` · ${p.note}` : ""}</small>
+                  <small>{PLAN_TYPES[p.type].label}{p.note && hasPermission("scheduler.view.notes") ? ` · ${p.note}` : ""}</small>
                 </span>
                 <span className={`sc-ack ${p.ack ? "is-ok" : ""}`}>{p.ack ? "✓ Got it" : "Waiting"}</span>
                 <span className="sc-pen" aria-hidden="true">✎</span>
@@ -462,6 +464,7 @@ function DayModal({ emp, date, items, onEdit, onAdd, onClose, canEdit, canCreate
    Team popup (super admin): create or edit a team and pick its people
    --------------------------------------------------------------------- */
 export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canCreate = true, canUpdate = true, canDelete = true }) {
+  const { hasPermission } = usePermissionSystem();
   const editing = Boolean(team);
   const [name, setName] = useState((team && team.name) || "");
   const [lead, setLead] = useState(team && team.lead != null ? String(team.lead) : "");
@@ -569,7 +572,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canC
               return (
                 <li key={e.id}>
                   <label className={on ? "is-on" : ""}>
-                    <input type="checkbox" checked={on} disabled={String(e.id) === lead} onChange={() => toggle(e.id)} />
+                    <input type="checkbox" checked={on} disabled={String(e.id) === lead || (Boolean(team) && !hasPermission("scheduler.teams.members"))} onChange={() => toggle(e.id)} />
                     <Avatar emp={e} />
                     <span className="sc-pn"><b>{e.name}</b><small>{e.role} · {e.dept}{e.org ? ` · ${e.org}` : ""}</small></span>
                     {e.isNew && <em className="sc-new">New</em>}
@@ -619,6 +622,7 @@ const seedManagers = (teams) => {
 };
 
 export function ManagerModal({ manager, teams, people, managers, onSave, onDelete, onClose, canCreate = true, canUpdate = true, canDelete = true }) {
+  const { hasPermission } = usePermissionSystem();
   const editing = Boolean(manager);
   const [name, setName] = useState((manager && manager.name) || "");
   const [picked, setPicked] = useState(() => new Set((manager && manager.teamIds) || []));
@@ -661,7 +665,7 @@ export function ManagerModal({ manager, teams, people, managers, onSave, onDelet
               return (
                 <li key={t.id}>
                   <label className={on ? "is-on" : ""}>
-                    <input type="checkbox" checked={on} onChange={() => toggle(t.id)} />
+                    <input type="checkbox" checked={on} disabled={!hasPermission("scheduler.managers.assign")} onChange={() => toggle(t.id)} />
                     <span className="sc-tic" style={{ "--h": hueOf(t.id) }}>{t.name.slice(0, 2).toUpperCase()}</span>
                     <span className="sc-pn"><b>{t.name}</b><small>{lead ? `Lead ${lead.name}` : "No lead"} · {people.filter((e) => e.team === t.id).length} people</small></span>
                     {from && on && <em className="sc-moves">moves from {from.name}</em>}

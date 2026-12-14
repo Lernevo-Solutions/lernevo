@@ -232,8 +232,8 @@ const statusOf = (info) => {
     case "work": return info.status === "Approved" ? { kind: "ok", text: "Approved" } : { kind: "pend", text: "Pending approval" };
     case "scheduled": return { kind: "scheduled", text: "Scheduled" };
     case "missing": return { kind: "missing", text: "No timesheet" };
-    case "leave": return { kind: "leave", text: "On leave" };
-    case "holiday": return { kind: "hol", text: `Holiday: ${info.label}` };
+    case "leave": return { kind: "leave", text: SHOW.leave ? "On leave" : "Hidden" };
+    case "holiday": return { kind: "hol", text: SHOW.leave ? `Holiday: ${info.label}` : "Hidden" };
     default: return { kind: "off", text: "Week off" };
   }
 };
@@ -263,6 +263,7 @@ function DayCell({ info, day, emp, onOpen }) {
 /* Popup with the FULL details of one employee-day. Opens when any day box is clicked.
    Work / missing days can be edited here: clock in, clock out and break. "Work done" is a typed note. */
 function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset, canUpdate, canCreate, canApprove }) {
+  const { hasPermission } = usePermissionSystem();
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -286,7 +287,7 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
   const isOpen = (key) => open.includes(key);
   const cleanExtra = () => extra.map((x) => ({ k: x.k.trim(), v: x.v.trim() })).filter((x) => x.k);
   const notesDirty = notes !== (info.notes || "") || JSON.stringify(cleanExtra()) !== JSON.stringify(info.extra || []);
-  const canAdd = canEdit && (info.type === "work" || info.type === "missing");
+  const canAdd = canEdit && hasPermission("timesheets.fields.manage") && (info.type === "work" || info.type === "missing");
 
   const setF = (patch) => setForm((f) => ({ ...f, ...patch }));
   // Pencil / Add field: turn the clicked row(s) into inputs. Clicking another pencil opens that one too.
@@ -343,7 +344,7 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
         || (editing ? clock12(form.outT) : info.type === "work" ? clock12(info.outT) : "—"),
       ["out"]]);
     if (editing) rows.push(["Hours worked", fmt(live)]);
-    if (editing || info.type === "work") rows.push(["Overtime", (editing ? liveOt : info.ot) > 0 ? `+${fmt(editing ? liveOt : info.ot)}` : "None", ["in", "out"]]);
+    if (editing || info.type === "work") rows.push(["Overtime", !SHOW.ot ? "Hidden" : (editing ? liveOt : info.ot) > 0 ? `+${fmt(editing ? liveOt : info.ot)}` : "None", ["in", "out"]]);
   }
   if (info.type === "scheduled") rows.push(["Planned work", info.task]);
   if (emp.teamName) rows.push();
@@ -422,7 +423,7 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
             </div>
           )
         )}
-        {!editing && info.edited && canEdit && <button type="button" className="ts-link" onClick={reset}>Reset to calculated hours</button>}
+        {!editing && info.edited && canEdit && hasPermission("timesheets.reset") && <button type="button" className="ts-link" onClick={reset}>Reset to calculated hours</button>}
 
         {info.type === "work" && info.status === "Pending" && !editing && (
           locked
@@ -463,7 +464,7 @@ function ReviewDay({ emp, day, info, onApprove, onSave, canUpdate, canApprove })
         ["Clock in", <input key="i" className="ts-in" type="time" value={form.inT} onChange={(ev) => setF({ inT: ev.target.value })} />],
         ["Clock out", <input key="o" className="ts-in" type="time" value={form.outT} onChange={(ev) => setF({ outT: ev.target.value })} />],
         ["Hours worked", fmt(live)],
-        ["Overtime", liveOt > 0 ? `+${fmt(liveOt)}` : "None"],
+        ["Overtime", !SHOW.ot ? "Hidden" : liveOt > 0 ? `+${fmt(liveOt)}` : "None"],
       ]
     : [
         ["Shift time", timeRange(r)],
@@ -471,7 +472,7 @@ function ReviewDay({ emp, day, info, onApprove, onSave, canUpdate, canApprove })
         ["Standard hours", fmt(std)],
         ["Clock in", clock12(info.inT)],
         ["Clock out", clock12(info.outT)],
-        ["Overtime", info.ot > 0 ? `+${fmt(info.ot)}` : "None"],
+        ["Overtime", !SHOW.ot ? "Hidden" : SHOW.ot && info.ot > 0 ? `+${fmt(info.ot)}` : "None"],
       ];
 
   return (
@@ -511,6 +512,7 @@ function ReviewDay({ emp, day, info, onApprove, onSave, canUpdate, canApprove })
 
 /* Popup for the "Approve N days" button: every pending day of that employee, same layout as the single-day popup. */
 function ReviewDays({ emp, days, infoOf, onApprove, onApproveAll, onSave, onClose, canUpdate, canApprove }) {
+  const { hasPermission } = usePermissionSystem();
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -536,7 +538,7 @@ function ReviewDays({ emp, days, infoOf, onApprove, onApproveAll, onSave, onClos
         </div>
 
         {days.length > 1 && canApprove && (
-          <button type="button" className="ts-btn ts-btn--pri ts-md-act" onClick={() => onApproveAll(emp)}>
+          <button type="button" className="ts-btn ts-btn--pri ts-md-act" disabled={!hasPermission("timesheets.approve.bulk")} onClick={() => onApproveAll(emp)}>
             Approve all {days.length} days
           </button>
         )}
@@ -580,8 +582,8 @@ function WeekView({ list, totals, from, to, infoOf, onPick, onReview, onOpen, ca
                 <i style={{ width: pct(cover[i].hol), background: "var(--ts-hol)" }} />
                 <i style={{ width: pct(cover[i].off), background: "var(--ts-line)" }} />
               </span>
-              <small>{cover[i].hol ? "Holiday" : `${cover[i].work} working`}</small>
-              <small>{cover[i].leave} leave · {cover[i].off} off</small>
+              <small>{SHOW.leave && cover[i].hol ? "Holiday" : `${cover[i].work} working`}</small>
+              <small>{SHOW.leave ? cover[i].leave : "—"} leave · {cover[i].off} off</small>
             </div>
           ))}
           <div className="ts-dh"><span className="ts-dh-top"><b>Week total</b></span></div>
@@ -615,7 +617,7 @@ function WeekView({ list, totals, from, to, infoOf, onPick, onReview, onOpen, ca
                 </span>
                 <span className="ts-prog"><i style={{ width: `${fill}%` }} /></span>
                 <span className="ts-tot-bot">
-                  <span className="ts-meta">{t.ot > 0 ? `OT ${fmt(t.ot)}` : "No OT"} · {t.leave} leave</span>
+                  <span className="ts-meta">{!SHOW.ot ? "OT hidden" : t.ot > 0 ? `OT ${fmt(t.ot)}` : "No OT"} · {SHOW.leave ? t.leave : "—"} leave</span>
                   {t.missing > 0 && <span className="ts-badge ts-missing">{t.missing} missing</span>}
                 </span>
               </div>
@@ -632,7 +634,7 @@ function GridCell({ info, isToday }) {
   const today = isToday ? " is-today" : "";
   switch (info.type) {
     case "work": {
-      const cls = info.status === "Pending" ? "pend" : info.ot > 0 ? "ot" : "ok";
+      const cls = info.status === "Pending" ? "pend" : SHOW.ot && info.ot > 0 ? "ot" : "ok";
       return <span className={`ts-g ts-g--${cls}${today}`}>{short(info.hours)}</span>;
     }
     case "off": return <span className={`ts-g ts-g--off${today}`} />;
@@ -646,8 +648,8 @@ function GridCell({ info, isToday }) {
 const cellTitle = (day, info) => {
   const base = `${DAYS[day.getDay()]} ${day.getDate()} ${MONTHS[day.getMonth()].slice(0, 3)}`;
   const label = {
-    work: `${info.inT ? `${span(info.inT, info.outT)}, ` : ""}${fmt(info.hours || 0)} worked${info.ot > 0 ? ` (+${fmt(info.ot)} OT)` : ""} · ${info.status}`,
-    off: "Week off", leave: "On leave", holiday: `Holiday: ${info.label}`,
+    work: `${info.inT ? `${span(info.inT, info.outT)}, ` : ""}${fmt(info.hours || 0)} worked${SHOW.ot && info.ot > 0 ? ` (+${fmt(info.ot)} OT)` : ""} · ${info.status}`,
+    off: "Week off", leave: SHOW.leave ? "On leave" : "Hidden", holiday: SHOW.leave ? `Holiday: ${info.label}` : "Hidden",
     missing: "No timesheet", scheduled: "Scheduled",
   }[info.type];
   return `${base} — ${label}`;
@@ -691,8 +693,8 @@ function TeamGrid({ list, totals, from, to, infoOf, onPick, onOpen, showTeam }) 
             </div>
             <div className="ts-mtot">
               <b>{fmt(totals[n].total)}</b>
-              <span className="ts-ot-t">{totals[n].ot > 0 ? fmt(totals[n].ot) : "—"}</span>
-              <span>{totals[n].leave}d</span>
+              <span className="ts-ot-t">{SHOW.ot && totals[n].ot > 0 ? fmt(totals[n].ot) : "—"}</span>
+              <span>{SHOW.leave ? `${totals[n].leave}d` : "—"}</span>
               <span>{totals[n].attendance}%</span>
             </div>
           </div>
@@ -717,7 +719,7 @@ function DayTag({ info }) {
       return (
         <div className={`ts-tag ${info.status === "Approved" ? "ts-tag--ok" : "ts-tag--pend"}`}>
           <b className="ts-clock">{span(info.inT, info.outT)}</b>
-          <small>{fmt(info.hours)}{info.ot > 0 ? ` (+${fmt(info.ot)} OT)` : ""} · {info.status}</small>
+          <small>{fmt(info.hours)}{SHOW.ot && info.ot > 0 ? ` (+${fmt(info.ot)} OT)` : ""} · {info.status}</small>
         </div>
       );
     case "off": return <div className="ts-tag ts-tag--off">Week off</div>;
@@ -772,7 +774,7 @@ function MonthCalendars({ list, totals, from, to, infoOf, onPick, onOpen }) {
         <span className="ts-chip">{e.role}, {e.dept}</span>
         <span className="ts-chip">{e.r.name} {timeRange(e.r)} ({e.r.desc})</span>
         <span className="ts-chip">{fmt(totals[n].total)} worked</span>
-        <span className="ts-chip">OT {fmt(totals[n].ot)}</span>
+        <span className="ts-chip">OT {SHOW.ot ? fmt(totals[n].ot) : "—"}</span>
         <span className="ts-chip">Attendance {totals[n].attendance}%</span>
       </div>
       <MonthCalendar emp={e} from={from} to={to} infoOf={infoOf} onOpen={onOpen} />
@@ -790,8 +792,21 @@ const readRole = () => {
   try { return localStorage.getItem(ROLE_KEY) === "Employee" ? "employee" : "superadmin"; } catch (err) { return "superadmin"; }
 };
 
+// what the signed-in person may see (set from permissions on every render)
+const SHOW = { ot: true, leave: true };
+
 export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP001", onAddTimesheet, role: roleProp, tab: tabProp }) {
   const { hasPermission, setActiveOrganization } = usePermissionSystem();
+  SHOW.ot = hasPermission("timesheets.view.overtime");
+  SHOW.leave = hasPermission("timesheets.view.leave");
+  const showLeave = SHOW.leave;
+  useEffect(() => {
+    if (showLeave) return undefined;
+    const style = document.createElement("style");
+    style.textContent = ".ts-dc--leave,.ts-dc--hol,.ts-g--leave,.ts-g--hol,.ts-tag--leave,.ts-tag--hol{visibility:hidden}";
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, [showLeave]);
   const [sp] = useSearchParams();
   const tab = tabProp || sp.get("tab") || "scheduler"; // Scheduler is the first page that opens
   const [showMine, setShowMine] = useState(false); // "My Timesheet" opens inside this page
@@ -876,7 +891,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
     setAnchor(view === "week" ? addDays(anchor, 7 * n) : new Date(anchor.getFullYear(), anchor.getMonth() + n, 1));
   const pick = (id) => { setEmpId(String(id)); setDept("all"); setStatus("all"); };
   const approve = (people) => {
-    if (!hasPermission("timesheets.approve")) return;
+    if (!hasPermission("timesheets.approve.bulk")) return;
     setApproved((prev) => {
       const next = new Set(prev);
       people.forEach((e) => daysBetween(from, to).forEach((day) => {
@@ -888,11 +903,11 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   };
 
   const openTeam = (id) => { setTeamId(id); setEmpId("all"); setDept("all"); setStatus("all"); setQuery(""); };
-  const openDay = useCallback((eid, day) => setDetail({ empId: eid, day }), []);
+  const openDay = useCallback((eid, day) => { if (hasPermission("timesheets.details")) setDetail({ empId: eid, day }); }, [hasPermission]);
   const closeDay = useCallback(() => setDetail(null), []);
   const approveDay = (e, day) => { if (hasPermission("timesheets.approve")) setApproved((prev) => new Set(prev).add(`${e.id}:${keyOf(day)}`)); };
   const saveEdit = (e, day, data) => { if (hasPermission("timesheets.update")) setEdits((prev) => ({ ...prev, [`${e.id}:${keyOf(day)}`]: { ...prev[`${e.id}:${keyOf(day)}`], ...data } })); };
-  const resetEdit = (e, day) => { if (hasPermission("timesheets.update")) setEdits((prev) => { const n = { ...prev }; delete n[`${e.id}:${keyOf(day)}`]; return n; }); };
+  const resetEdit = (e, day) => { if (hasPermission("timesheets.reset")) setEdits((prev) => { const n = { ...prev }; delete n[`${e.id}:${keyOf(day)}`]; return n; }); };
   const detailEmp = detail ? emps.find((e) => e.id === detail.empId) : null;
   const reviewEmp = reviewId != null ? emps.find((e) => e.id === reviewId) : null;
   const reviewDays = useMemo(
@@ -989,13 +1004,13 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
 
       <section className="ts-kpis" aria-label="Summary for the selected period">
         <Kpi icon="👥" tone="blue" label={labels.employees} value={list.length} sub={`${agg.workDays || 0} working days logged`} />
-        <Kpi icon="⏱" tone="green" label="Total hours" value={fmt(agg.total || 0)} sub={`Overtime ${fmt(agg.ot || 0)}`} />
+        <Kpi icon="⏱" tone="green" label="Total hours" value={fmt(agg.total || 0)} sub={SHOW.ot ? `Overtime ${fmt(agg.ot || 0)}` : ""} />
         <Kpi icon="⏳" tone="amber" label="Pending approval" value={agg.pending || 0} sub="days waiting">
-          {(agg.pending || 0) > 0 && canApproveTimesheets && <button className="ts-approve" onClick={() => approve(list)}>Approve all</button>}
+          {(agg.pending || 0) > 0 && hasPermission("timesheets.approve.bulk") && <button className="ts-approve" onClick={() => approve(list)}>Approve all</button>}
         </Kpi>
         <Kpi icon="⚠" tone="rose" label="Missing timesheets" value={agg.missing || 0} sub="days not filled" />
-        <Kpi icon="🌴" tone="violet" label="Leave days" value={agg.leave || 0} sub={`${agg.off || 0} week-off days`} />
-        <Kpi icon="✓" tone="teal" label="Attendance" value={`${attendanceOf(agg)}%`} sub={`${agg.holiday || 0} holiday days`} />
+        <Kpi icon="🌴" tone="violet" label="Leave days" value={SHOW.leave ? agg.leave || 0 : "—"} sub={`${agg.off || 0} week-off days`} />
+        <Kpi icon="✓" tone="teal" label="Attendance" value={`${attendanceOf(agg)}%`} sub={SHOW.leave ? `${agg.holiday || 0} holiday days` : ""} />
       </section>
 
       <main className="ts-panel">
@@ -1066,8 +1081,8 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
         </div>
 
         <div className="ts-sum">
-          {[["Working days", agg.workDays || 0], ["Regular hours", fmt(agg.regular || 0)], ["Overtime", fmt(agg.ot || 0)],
-            ["Week-off days", agg.off || 0], ["Holidays", agg.holiday || 0], ["Leave days", agg.leave || 0]]
+          {[["Working days", agg.workDays || 0], ["Regular hours", fmt(agg.regular || 0)], ["Overtime", !SHOW.ot ? "Hidden" : fmt(agg.ot || 0)],
+            ["Week-off days", agg.off || 0], ["Holidays", SHOW.leave ? agg.holiday || 0 : "—"], ["Leave days", SHOW.leave ? agg.leave || 0 : "—"]]
             .map(([l, v]) => <div key={l}><small>{l}</small><b>{v}</b></div>)}
         </div>
       </main>

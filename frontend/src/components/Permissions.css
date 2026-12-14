@@ -358,3 +358,246 @@
 /* ===== no empty space in card rows ===== */
 .perm-cards{display:flex;flex-wrap:wrap;gap:10px}
 .perm-card{flex:1 1 240px;min-width:0}
+
+/* alignment fixes */
+.perm-panel{display:flex;flex-direction:column;overflow:hidden}
+.perm-panel-head{flex:none}
+.perm-panel-body{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin}
+.perm-label{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;row-gap:6px}
+.perm-label input{flex:1 0 100%;box-sizing:border-box;min-height:42px}
+.perm-holder{display:grid;grid-template-columns:auto minmax(0,1fr) 32px;align-items:center;column-gap:12px;padding:10px 12px}
+.perm-holder .perm-confirm{grid-column:2 / -1}
+.perm-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));align-items:stretch}
+.perm-card{flex:none}
+.perm-card-foot{margin-top:auto}
+@media(max-width:900px){.perm-cards{grid-template-columns:1fr}}
+.perm-row-btns{display:flex;gap:4px}
+.perm-holder{grid-template-columns:auto minmax(0,1fr) auto}
+.perm-edit{grid-column:1 / -1;display:grid;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.perm-row-btns{display:flex;gap:4px}
+.perm-edit{grid-column:1 / -1;display:grid;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+/* 3-step wizard */
+.perm-how{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#eaf1ff;font-size:13px}
+.perm-overlay{position:fixed;inset:0;z-index:1002;display:grid;place-items:center;padding:16px;background:rgba(15,27,61,.5)}
+.perm-wiz{display:flex;flex-direction:column;width:min(720px,100%);max-height:calc(100vh - 32px);border-radius:18px;background:#fff;overflow:hidden}
+.perm-wiz>header,.perm-wiz>footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px}
+.perm-wiz h3,.perm-wiz header p{margin:0}
+.perm-wiz>footer{border-top:1px solid var(--line);font-size:13px}
+.perm-wiz>footer>span{margin-right:auto}
+.perm-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0;padding:0 20px 14px;list-style:none;border-bottom:1px solid var(--line)}
+.perm-steps li{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;font-weight:650}
+.perm-steps i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#eef2f8;font-style:normal}
+.perm-steps .on{color:var(--blue)}.perm-steps .on i{background:var(--blue);color:#fff}.perm-steps .done i{background:#22c55e;color:#fff}
+.perm-wiz-body{flex:1;min-height:0;overflow-y:auto;padding:14px 20px}
+.perm-wiz-grid,.perm-roles,.perm-wiz fieldset{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.perm-wiz fieldset{margin:14px 0 0;padding:0;border:0}
+.perm-wiz legend{margin-bottom:8px;font-weight:700;font-size:13px}
+.perm-pick{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.perm-pick.on,.perm-roles button.on{border-color:var(--blue);background:#eaf1ff}
+.perm-pick small,.perm-roles small{display:block;color:var(--mute);font-size:12px}
+.perm-roles button{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:left;cursor:pointer}
+.perm-result{margin-bottom:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px}
+.perm-result h4{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.perm-result p{margin:4px 0}.perm-result .yes b{color:#15803d}.perm-result .no b{color:#b91c1c}
+@media(max-width:600px){.perm-steps{grid-template-columns:1fr}}
+.perm-row-btns{display:flex;gap:4px}
+.perm-edit{grid-column:1 / -1;display:grid;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+/* 3-step wizard */
+.perm-how{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#eaf1ff;font-size:13px}
+.perm-overlay{position:fixed;inset:0;z-index:1002;display:grid;place-items:center;padding:16px;background:rgba(15,27,61,.5)}
+.perm-wiz{display:flex;flex-direction:column;width:min(720px,100%);max-height:calc(100vh - 32px);border-radius:18px;background:#fff;overflow:hidden}
+.perm-wiz>header,.perm-wiz>footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px}
+.perm-wiz h3,.perm-wiz header p{margin:0}
+.perm-wiz>footer{border-top:1px solid var(--line);font-size:13px}
+.perm-wiz>footer>span{margin-right:auto}
+.perm-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0;padding:0 20px 14px;list-style:none;border-bottom:1px solid var(--line)}
+.perm-steps li{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;font-weight:650}
+.perm-steps i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#eef2f8;font-style:normal}
+.perm-steps .on{color:var(--blue)}.perm-steps .on i{background:var(--blue);color:#fff}.perm-steps .done i{background:#22c55e;color:#fff}
+.perm-wiz-body{flex:1;min-height:0;overflow-y:auto;padding:14px 20px}
+.perm-wiz-grid,.perm-roles,.perm-wiz fieldset{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.perm-wiz fieldset{margin:14px 0 0;padding:0;border:0}
+.perm-wiz legend{margin-bottom:8px;font-weight:700;font-size:13px}
+.perm-pick{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.perm-pick.on,.perm-roles button.on{border-color:var(--blue);background:#eaf1ff}
+.perm-pick small,.perm-roles small{display:block;color:var(--mute);font-size:12px}
+.perm-roles button{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:left;cursor:pointer}
+.perm-result{margin-bottom:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px}
+.perm-result h4{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.perm-result p{margin:4px 0}.perm-result .yes b{color:#15803d}.perm-result .no b{color:#b91c1c}
+@media(max-width:600px){.perm-steps{grid-template-columns:1fr}}
+/* wizard alignment */
+.perm-wiz{height:min(640px,calc(100vh - 32px))}
+.perm-wiz-body>p{margin:0 0 12px}
+.perm-wiz-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.perm-wiz-tools .perm-search{flex:1;max-width:320px}
+.perm-wiz-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.perm-wiz .perm-pick{display:grid;grid-template-columns:18px 36px minmax(0,1fr);align-items:center;column-gap:12px;margin:0;text-align:left}
+.perm-wiz fieldset .perm-pick{grid-template-columns:18px minmax(0,1fr);align-items:start}
+.perm-wiz .perm-pick input[type=checkbox]{width:18px;height:18px;min-width:0;margin:0;padding:0;flex:none}
+.perm-wiz fieldset .perm-pick input[type=checkbox]{margin-top:1px}
+.perm-pick b{display:block;font-size:13.5px;line-height:1.35}
+.perm-meter{display:block;height:4px;margin-top:6px;border-radius:99px;background:#e6ebf5;overflow:hidden}
+.perm-meter i{display:block;height:100%;background:var(--blue)}
+.perm-wiz legend{display:flex;justify-content:space-between;align-items:center;width:100%;padding:0}
+.perm-roles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.perm-steps li{justify-content:center}
+.perm-steps li:first-child{justify-content:flex-start}.perm-steps li:last-child{justify-content:flex-end}
+.perm-wiz-list{display:grid;gap:8px}
+.perm-person-row{display:grid;grid-template-columns:36px minmax(0,1fr) 16px;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:left;cursor:pointer}
+.perm-person-row:hover{border-color:var(--blue);background:#f3f8ff}
+.perm-person-row b,.perm-person-row small{display:block}
+.perm-person-row small{color:var(--mute);font-size:12px}
+.perm-wiz fieldset{grid-template-columns:1fr}
+.perm-wiz fieldset .perm-pick{grid-template-columns:18px minmax(0,1fr) auto}
+.perm-tag{padding:2px 8px;border-radius:99px;font-size:11px;font-style:normal;font-weight:700}
+.perm-tag.add{background:#dcfce7;color:#15803d}.perm-tag.remove{background:#fee2e2;color:#b91c1c}
+
+/* pencil edit box alignment */
+.perm-edit .perm-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:0;border:0;background:none}
+.perm-edit .perm-fields label{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center;column-gap:10px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;text-align:left;font-size:13px;line-height:1.35;cursor:pointer}
+.perm-edit .perm-fields input[type=checkbox]{width:18px;height:18px;min-width:0;margin:0;padding:0;justify-self:start}
+.perm-edit .perm-fields label:has(input:checked){border-color:var(--blue);background:#eaf1ff}
+.perm-edit .perm-label{margin:4px 0 0}
+.perm-edit .perm-confirm-btns{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:520px){.perm-edit .perm-fields{grid-template-columns:1fr}}
+/* ===== v5: aligned layout (both columns end at the same line) ===== */
+.perm-layout,.perm-layout-open{align-items:stretch;gap:18px}
+.perm-rail{align-self:stretch}
+.perm-main{align-self:stretch;display:flex;flex-direction:column}
+.perm-cards{gap:14px}
+.perm-groups{gap:20px}
+
+/* ===== v5: how-it-works strip ===== */
+.perm-guide{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:12px 12px 12px 16px;border:1px solid #d6e2fb;border-radius:14px;background:#f5f9ff}
+.perm-guide ol{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
+.perm-guide li{display:flex;align-items:center;gap:10px;min-width:0}
+.perm-guide li+li{padding-left:12px;border-left:1px dashed #bcd0f7}
+.perm-guide-n{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--blue);color:#fff}
+.perm-guide b{display:block;font-size:13px}
+.perm-guide small{display:block;color:var(--mute);font-size:12px}
+.perm-note{display:flex;align-items:center;gap:7px;margin:0 0 12px;padding:8px 12px;border-radius:10px;background:#fff6e5;color:#92400e;font-size:12.5px}
+.perm-viewbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 16px}
+.perm-viewbar .perm-seg{flex:none}
+.perm-viewbar .perm-seg button{display:inline-flex;align-items:center;gap:6px}
+.perm-viewbar .perm-search{margin-left:auto}
+.perm-viewbar .perm-linkbtn{margin-left:0}
+
+/* ===== v5: people cards ===== */
+.perm-people-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.perm-pcard{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--line);border-radius:16px;background:#fff}
+.perm-pcard:hover{border-color:#bcd0f7;box-shadow:0 8px 20px rgba(15,27,61,.08)}
+.perm-pcard-empty{background:#fafbfe;border-style:dashed}
+.perm-pcard header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px}
+.perm-pcard header .perm-avatar{width:40px;height:40px;font-size:15px}
+.perm-pcard header b{display:block;font-size:15px}
+.perm-pcard header small{color:var(--mute);font-size:12px}
+.perm-pcard .perm-meter{margin:0}
+.perm-psum{flex:1;margin:0;min-height:38px;color:#334155;font-size:13px;line-height:1.5}
+.perm-pflags{display:flex;flex-wrap:wrap;gap:6px;min-height:22px}
+.perm-pflags .perm-badge{display:inline-flex;align-items:center;gap:4px}
+.perm-badge-blue{background:#e0edff;color:#1d4ed8}.perm-badge-grey{background:#eef2f8;color:#64748b}
+.perm-role{flex:none;padding:3px 10px;border-radius:99px;font-size:11.5px;font-style:normal;font-weight:700;white-space:nowrap}
+.perm-role-set{background:#dcf7e6;color:#15803d}.perm-role-custom{background:#ede4ff;color:#6d28d9}.perm-role-none{background:#eef2f8;color:#64748b}
+.perm-meter{display:block;height:6px;border-radius:99px;background:#e6ebf5;overflow:hidden}
+.perm-meter i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#3b82f6,#6366f1)}
+
+/* ===== v5: wizard ===== */
+.perm-wiz-lead{margin:0 0 12px;color:#334155}
+.perm-hint-box{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;padding:10px 14px;border-radius:12px;background:#eaf1ff;color:#1e3a8a;font-size:13px}
+.perm-hint-box p{margin:0}.perm-hint-box svg{flex:none;margin-top:2px}
+.perm-sub{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:18px 0 8px;font-size:14px;font-weight:750}
+.perm-sub small{color:var(--mute);font-size:12px;font-weight:500}
+.perm-wiz .perm-roles{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.perm-wiz .perm-roles button{display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:10px;align-items:center;padding:10px 12px}
+.perm-wiz .perm-roles button b{font-size:13px}
+.perm-wiz .perm-roles button small{grid-column:2}
+.perm-role-icon{grid-row:span 2;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:#eef2f8;color:#475569}
+.perm-roles button.on .perm-role-icon{background:var(--blue);color:#fff}
+.perm-roles button.on::after{content:none}
+.perm-wiz fieldset{margin:12px 0 0;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fcfdff;gap:6px}
+.perm-wiz legend{padding:0 6px}
+.perm-legend-title{display:inline-flex;align-items:center;gap:8px}
+.perm-wiz legend .perm-linkbtn{margin-left:auto}
+.perm-wiz fieldset legend{display:flex;width:100%;float:none}
+.perm-wiz fieldset .perm-pick{grid-template-columns:44px minmax(0,1fr) auto;column-gap:12px;align-items:center;padding:9px 10px;border-color:transparent;background:transparent}
+.perm-wiz fieldset .perm-pick:hover{background:#f3f7ff}
+.perm-wiz fieldset .perm-pick.on{background:#eef4ff;border-color:#c9daf9}
+.perm-wiz fieldset .perm-pick input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;width:40px;height:22px;margin:0;border-radius:99px;background:#cbd5e1;cursor:pointer;transition:background .15s}
+.perm-wiz fieldset .perm-pick input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}
+.perm-wiz fieldset .perm-pick input[type=checkbox]:checked{background:var(--blue)}
+.perm-wiz fieldset .perm-pick input[type=checkbox]:checked::after{transform:translateX(18px)}
+.perm-wiz fieldset .perm-pick input[type=checkbox]:focus-visible{outline:3px solid rgba(59,130,246,.35);outline-offset:2px}
+.perm-pick b .perm-sensitive{margin-left:8px}
+.perm-person-row{grid-template-columns:36px minmax(0,1fr) auto 16px}
+.perm-sum-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.perm-sum-head .perm-avatar{width:40px;height:40px;font-size:15px}
+.perm-sum-head b{display:block;font-size:15px}.perm-sum-head small{color:var(--mute)}
+.perm-wiz .perm-result{display:grid;gap:12px;padding:14px}
+.perm-result h5{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:12.5px}
+.perm-result .yes h5{color:#15803d}.perm-result .no h5{color:#b91c1c}
+.perm-chips{display:flex;flex-wrap:wrap;gap:6px}.perm-chips-none{color:var(--mute);font-size:12.5px}
+.perm-chipx{padding:3px 10px;border-radius:99px;font-size:12px;font-style:normal;font-weight:600}
+.perm-chipx-add{background:#dcfce7;color:#15803d}.perm-chipx-remove{background:#fee2e2;color:#b91c1c;text-decoration:line-through}.perm-chipx-keep{background:#eef2f8;color:#475569}
+
+@media(max-width:720px){
+  .perm-guide ol{grid-template-columns:1fr}.perm-guide li+li{padding-left:0;border-left:0}
+  .perm-viewbar .perm-search{margin-left:0;max-width:none;flex-basis:100%}
+}
+
+/* ===== v6: no empty white gaps ===== */
+/* left list is only as tall as its own items and follows the scroll */
+.perm-layout,.perm-layout-open{align-items:start}
+.perm-rail{align-self:start;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.perm-main{align-self:start}
+/* person cards: last row stretches to fill the width, so no empty slot beside a lone card */
+.perm-people-grid{display:flex;flex-wrap:wrap;gap:14px}
+.perm-pcard{flex:1 1 320px;min-width:0}
+.perm-psum{min-height:0;flex:0 0 auto}
+.perm-pflags{min-height:0}
+.perm-pflags:empty{display:none}
+.perm-pcard .perm-btn-block{margin-top:auto}
+@media(max-width:900px){.perm-rail{position:static;max-height:none}}
+
+/* ===== v7: zero gaps. Both columns always have the same height and are filled edge to edge ===== */
+.perm-layout,.perm-layout-open{align-items:stretch}
+.perm-rail{position:static;max-height:none;overflow:visible;align-self:stretch;display:flex;flex-direction:column}
+.perm-rail-item{flex:1 1 auto;margin-bottom:6px}
+.perm-rail-item:last-child{margin-bottom:0}
+.perm-main{align-self:stretch;display:flex;flex-direction:column}
+
+/* people: one equal row per person, rows share the free height */
+.perm-people-grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:1fr;gap:12px}
+.perm-pcard{flex:none;display:grid;grid-template-columns:minmax(230px,290px) minmax(0,1fr) auto;grid-template-areas:"head sum btn" "head meter btn" "head flags btn";align-items:center;column-gap:20px;row-gap:8px;padding:14px 18px}
+.perm-pcard>header{grid-area:head}
+.perm-pcard>.perm-psum{grid-area:sum}
+.perm-pcard>.perm-meter{grid-area:meter}
+.perm-pcard>.perm-pflags{grid-area:flags}
+.perm-pcard>.perm-btn-block{grid-area:btn;width:auto;min-width:220px;margin:0}
+.perm-pcard-empty{border-style:dashed}
+
+/* permission cards: rows share the free height too */
+.perm-groups{flex:1;align-content:stretch;grid-auto-rows:1fr}
+.perm-group{display:flex;flex-direction:column}
+.perm-group .perm-cards{flex:1;grid-auto-rows:1fr}
+
+@media(max-width:900px){
+  .perm-rail{flex-direction:row}
+  .perm-rail-item{flex:none;margin:0}
+  .perm-people-grid,.perm-groups,.perm-group .perm-cards{grid-auto-rows:auto}
+  .perm-pcard{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "sum" "meter" "flags" "btn"}
+  .perm-pcard>.perm-btn-block{width:100%}
+}
+
+/* ===== v8: permission cards keep their normal size (no stretching to fill the page) ===== */
+.perm-groups{flex:none;align-content:start;grid-auto-rows:auto}
+.perm-group{display:block}
+.perm-group .perm-cards{flex:none;grid-auto-rows:auto;align-items:stretch}
+
+/* ===== v9: team access ===== */
+.perm-wiz-mode{margin:0 0 14px;width:max-content;max-width:100%}
+.perm-wiz-mode button{display:inline-flex;align-items:center;gap:6px}
+.perm-team-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;background:#e0edff;color:#1d4ed8}
+.perm-team-row{grid-template-columns:36px minmax(0,1fr) auto 16px}
+.perm-team-row .perm-stack-faces .perm-avatar+.perm-avatar{margin-left:-7px}
+.perm-main-head .perm-btn{white-space:nowrap}
