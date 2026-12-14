@@ -427,7 +427,7 @@ export const ACCESS_CATALOG = {
 // Hidden until the page can actually control them
 const HIDDEN = {
   Timesheet: ["reject", "export", "print", "delete", "reopen", "lock"],
-  Scheduler: ["view.all_teams", "schedule.reassign", "schedule.notify", "export", "acknowledgements.view"],
+  Scheduler: ["view.all_teams", "schedule.reassign", "schedule.notify", "export", "acknowledgements.view", "managers.create", "managers.update", "managers.assign", "managers.delete"],
   "Organization & People": ["permissions.view", "permissions.configure", "permissions.reset"],
 };
 Object.entries(HIDDEN).forEach(([moduleKey, hidden]) => {
