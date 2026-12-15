@@ -68,6 +68,7 @@ export const PERMISSION_SECTIONS = [
     id: "hr-operations", label: "HR Operations", modules: [
       definition("scheduler", "Scheduler", "hr-operations", catalogActions("Scheduler"), "/timesheet?tab=scheduler"),
       definition("timesheets", "Timesheets", "hr-operations", catalogActions("Timesheet"), "/timesheet?tab=timesheet"),
+      definition("my_timesheet", "My Timesheet", "hr-operations", [["view", "View my timesheet"], ["details", "Open day details"], ["view.overtime", "View overtime and break data"], ["view.leave", "View leave and holiday markers"], ["create", "Fill a missing entry"], ["update", "Edit my entries"], ["approve", "Approve a day"]], "/employeetimesheet"),
       definition("leave", "Leave and Permissions", "hr-operations", catalogActions("Leave & Permissions"), "/leave-permission"),
       definition("payslips", "Payslips", "hr-operations", catalogActions("Payslip"), "/payslip"),
       definition("compliance_documents", "Compliance Documents", "hr-operations", [["view", "View compliance documents"], ["upload", "Upload documents"], ["update", "Update documents"], ["delete", "Delete documents"], ["approve", "Approve documents"], ["download", "Download documents"]], "/document"),
@@ -136,6 +137,26 @@ function getEffectivePermissions(roleId, roleName, stored, userId) {
   }));
 }
 
+function saveIndividualAssignments(organization, targets, permissionKeys) {
+  const next = readOrganizationPermissions(organization);
+  const userOverrides = { ...(next[USER_OVERRIDES_KEY] || {}) };
+  const selected = new Set(permissionKeys);
+  const assignableKeys = ALL_PERMISSION_KEYS.filter((key) => /^(organizations|users|user_assignments|job_codes|roles|scheduler|timesheets|my_timesheet|leave|payslips|compliance_documents)\./.test(key));
+  targets.forEach((person) => {
+    const id = person.email ? `email:${String(person.email).trim().toLowerCase()}`
+      : person.code ? `code:${String(person.code).trim().toLowerCase()}`
+        : person.id ? `id:${String(person.id)}` : `name:${String(person.name || "").trim().toLowerCase()}`;
+    const normalizedRole = roleKeyFromName(person.role || person.designation || "employee");
+    const roleId = identityForRole(normalizedRole, organization);
+    const roleUsers = { ...(userOverrides[roleId] || {}) };
+    roleUsers[id] = { ...(roleUsers[id] || {}), ...Object.fromEntries(assignableKeys.map((key) => [key, selected.has(key)])) };
+    userOverrides[roleId] = roleUsers;
+  });
+  next[USER_OVERRIDES_KEY] = userOverrides;
+  try { localStorage.setItem(organizationStorageKey(organization), JSON.stringify(next)); } catch { /* browser storage may be unavailable */ }
+  window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
+}
+
 const PermissionContext = createContext(null);
 
 export function PermissionsProvider({ children }) {
@@ -182,7 +203,13 @@ export function PermissionsProvider({ children }) {
     setOrganizationId(nextId);
     window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
   }, []);
-  const hasPermission = useCallback((permissionKey) => userGrant(permissionKey) ?? permissions.has(permissionKey), [permissions, revision]);
+  const hasPermission = useCallback((permissionKey) => {
+    const signedIn = readSignedInPermissionUserId();
+    const individual = signedIn ? stored?.[USER_OVERRIDES_KEY]?.[roleId]?.[signedIn] : null;
+    if (individual && Object.prototype.hasOwnProperty.call(individual, permissionKey)) return individual[permissionKey] === true;
+    return userGrant(permissionKey) ?? permissions.has(permissionKey);
+  }, [permissions, stored, roleId]);
+  const assignPeoplePermissions = useCallback((targets, permissionKeys) => saveIndividualAssignments(organization, targets, permissionKeys), [organization]);
   const saveRolePermissions = useCallback((targetRoleId, nextPermissions) => {
     const next = { ...readOrganizationPermissions(organization), [targetRoleId]: nextPermissions };
     try { localStorage.setItem(organizationStorageKey(organization), JSON.stringify(next)); } catch { /* browser storage may be unavailable */ }
@@ -216,8 +243,8 @@ export function PermissionsProvider({ children }) {
 
   const value = useMemo(() => ({
     roleName, roleId, organization, organizations, organizationId: currentOrganizationId, setActiveOrganization,
-    hasPermission, saveRolePermissions, resetRolePermissions, saveUserPermissionOverrides, resetUserPermissionOverrides, revision,
-  }), [roleName, roleId, organization, organizations, currentOrganizationId, setActiveOrganization, hasPermission, saveRolePermissions, resetRolePermissions, saveUserPermissionOverrides, resetUserPermissionOverrides, revision]);
+    hasPermission, saveRolePermissions, resetRolePermissions, saveUserPermissionOverrides, resetUserPermissionOverrides, assignPeoplePermissions, revision,
+  }), [roleName, roleId, organization, organizations, currentOrganizationId, setActiveOrganization, hasPermission, saveRolePermissions, resetRolePermissions, saveUserPermissionOverrides, resetUserPermissionOverrides, assignPeoplePermissions, revision]);
   return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
 }
 
