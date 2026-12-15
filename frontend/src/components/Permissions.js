@@ -7,10 +7,11 @@ import "./Permissions.css";
 
 const STORAGE_KEY = "lernevo:permissions-assignments:v2";
 const ICONS = { organizations: Building2, users: Users, user_assignments: UserCog, job_codes: Briefcase, scheduler: Clock3, timesheets: CalendarDays, leave: ClipboardList, payslips: Wallet, compliance_documents: FileText, performance: ShieldCheck, goals: Target, job_portal: Globe2, onboarding: UserPlus, offboarding: UserMinus, hr_reports: BarChart3, settings: Settings };
-const personId = (person) => String(person.email || person.id || person.code || person.name).trim().toLowerCase();
+const personId = (person) => String(person.employeeId || person.employee_id || person.email || person.id || person.code || "").trim().toLowerCase();
 const readSaved = () => { try { const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); return Array.isArray(parsed) ? parsed : []; } catch { return []; } };
 const ORGANIZATION_LABELS = { "GreenLeaf Wellness": "Green Leaf Wellness", "Acme Retail": "Akme Retail" };
 const organizationLabel = (name) => ORGANIZATION_LABELS[name] || name;
+const teamKey = (person) => [person.organization, person.department, person.team].map((value) => String(value || "").trim().toLocaleLowerCase()).join("::");
 const uniqueLabels = (values) => [...new Map(values.filter(Boolean).map((value) => [String(value).trim().toLocaleLowerCase(), String(value).trim()])).values()].sort((a, b) => a.localeCompare(b));
 const DEPARTMENT_TEAMS = {
   Engineering: ["Frontend Development", "Backend Development", "Full Stack Development", "QA & Testing", "DevOps"],
@@ -28,11 +29,14 @@ const DEPARTMENTS = Object.keys(DEPARTMENT_TEAMS);
 const SAMPLE_NAMES = ["Aarav Sharma", "Ananya Rao", "Dev Patel", "Isha Nair", "Kabir Mehta", "Mira Das", "Rohan Gupta", "Sara Thomas", "Nikhil Menon", "Tara Iyer", "Arjun Shah", "Leah Joseph", "Neil Kapoor", "Priya Sen", "Kiran Bose", "Zoya Khan", "Aditya Roy", "Nina Paul", "Rehan Ali", "Kavya Reddy", "Omar Fernandes", "Aditi Verma", "Vikram Sethi", "Diya Krishnan", "Manav Jain", "Riya Chawla", "Samar Gill", "Meera Kapoor", "Ibrahim Khan", "Sana Mathew"];
 const SAMPLE_ORGANIZATIONS = ["Lernevo Tech", "Green Wellness", "Green Leaf Wellness", "Northwind Logistics", "Akme Retail"];
 const SAMPLE_ROLES = ["User", "Trainer", "Admin", "Super Admin", "HR Manager", "Manager"];
-const SAMPLE_EMPLOYEES = Object.entries(DEPARTMENT_TEAMS).flatMap(([department, teams]) => teams.map((team, index) => {
-  const sequence = Object.keys(DEPARTMENT_TEAMS).slice(0, Object.keys(DEPARTMENT_TEAMS).indexOf(department)).reduce((total, name) => total + DEPARTMENT_TEAMS[name].length, 0) + index;
-  const name = SAMPLE_NAMES[sequence % SAMPLE_NAMES.length];
-  return { id: `permissions-demo-${sequence}`, code: `DEMO-${String(sequence + 1).padStart(3, "0")}`, name, email: `demo.employee.${sequence + 1}@lernevo.example`, employeeId: `DEMO-${String(sequence + 1).padStart(3, "0")}`, department, team, organization: SAMPLE_ORGANIZATIONS[sequence % SAMPLE_ORGANIZATIONS.length], role: SAMPLE_ROLES[sequence % SAMPLE_ROLES.length] };
-}));
+const SAMPLE_EMPLOYEES = SAMPLE_ORGANIZATIONS.flatMap((organization, organizationIndex) => Object.entries(DEPARTMENT_TEAMS).flatMap(([department, teams], departmentIndex) => teams.flatMap((team, teamIndex) => [0, 1, 2].map((memberIndex) => {
+  const sequence = SAMPLE_ORGANIZATIONS.slice(0, organizationIndex).reduce((total, name) => total + Object.values(DEPARTMENT_TEAMS).reduce((sum, list) => sum + list.length * 3, 0), 0)
+    + Object.entries(DEPARTMENT_TEAMS).slice(0, departmentIndex).reduce((total, [, list]) => total + list.length * 3, 0)
+    + teams.slice(0, teamIndex).length * 3 + memberIndex;
+  const employeeId = `EMP${String(sequence + 1).padStart(4, "0")}`;
+  const nameIndex = memberIndex === 2 ? sequence - 2 : sequence;
+  return { id: `permissions-demo-${sequence}`, code: employeeId, name: SAMPLE_NAMES[nameIndex % SAMPLE_NAMES.length], email: `demo.employee.${sequence + 1}@lernevo.example`, employeeId, department, team, organization, role: SAMPLE_ROLES[sequence % SAMPLE_ROLES.length] };
+}))));
 
 function IndeterminateCheckbox({ checked, mixed, ...props }) {
   const ref = useRef(null);
@@ -117,7 +121,8 @@ export default function Permissions() {
       return true;
     }).map((person) => ({ ...person, employeeId: person.employeeId || `EMP${String(person.assignmentId).padStart(3, "0")}`, department: person.dept || "Unassigned", team: person.teamName || person.team || "", organization: person.org || "", role: person.role || "" }));
     const existingIds = new Set([...fromUsers, ...fromAssignments].map(personId));
-    return [...fromUsers, ...fromAssignments, ...SAMPLE_EMPLOYEES.filter((person) => !existingIds.has(personId(person)))];
+    const combined = [...fromUsers, ...fromAssignments, ...SAMPLE_EMPLOYEES.filter((person) => !existingIds.has(personId(person)))];
+    return [...new Map(combined.map((person) => [personId(person), person])).values()];
   }, [users, assignments, organizations]);
   const [stage, setStage] = useState("people");
   const [query, setQuery] = useState("");
@@ -126,6 +131,9 @@ export default function Permissions() {
   const [organizationFilter, setOrganizationFilter] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [selectedPeople, setSelectedPeople] = useState([]);
+  const [individualPeople, setIndividualPeople] = useState([]);
+  const [selectedTeams, setSelectedTeams] = useState({});
+  const [excludedFromTeams, setExcludedFromTeams] = useState({});
   const [moduleKey, setModuleKey] = useState("organizations");
   const [permissions, setPermissions] = useState([]);
   const [expandedGroups, setExpandedGroups] = useState({});
@@ -139,23 +147,82 @@ export default function Permissions() {
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const hasFilters = Boolean(normalizedQuery || department || team || organizationFilter || roleFilter);
   const candidates = hasFilters ? people.filter((person) => {
-    const matchesName = !normalizedQuery || person.name?.toLocaleLowerCase().includes(normalizedQuery);
+    const searchable = [person.name, person.employeeId, person.code, organizationLabel(person.organization), person.department, person.team, person.role].join(" ").toLocaleLowerCase();
+    const matchesName = !normalizedQuery || searchable.includes(normalizedQuery);
     const matchesDepartment = !department || person.department === department;
     const matchesTeam = !team || person.team === team;
     const matchesOrganization = !organizationFilter || organizationLabel(person.organization) === organizationFilter;
     const matchesRole = !roleFilter || person.role === roleFilter;
     return matchesName && matchesDepartment && matchesTeam && matchesOrganization && matchesRole;
   }) : [];
+  const hierarchy = useMemo(() => {
+    const orgs = new Map();
+    candidates.forEach((person) => {
+      const org = organizationLabel(person.organization) || "Unassigned organization";
+      const dept = person.department || "Unassigned department";
+      const name = person.team || "No team";
+      if (!orgs.has(org)) orgs.set(org, new Map());
+      const departmentsMap = orgs.get(org);
+      if (!departmentsMap.has(dept)) departmentsMap.set(dept, new Map());
+      const teamsMap = departmentsMap.get(dept);
+      if (!teamsMap.has(name)) teamsMap.set(name, []);
+      teamsMap.get(name).push(person);
+    });
+    return [...orgs].map(([name, departmentsMap]) => ({ name, departments: [...departmentsMap].map(([departmentName, teamsMap]) => ({ name: departmentName, teams: [...teamsMap].map(([teamName, members]) => { const key = teamKey(members[0]); return { name: teamName, members, allMembers: people.filter((person) => teamKey(person) === key), key }; }) })) }));
+  }, [candidates, people]);
   const activeModule = PERMISSION_MODULES.find((module) => module.key === moduleKey);
   const selectedModules = PERMISSION_MODULES.filter((module) => (PERMISSION_KEYS_BY_MODULE[module.key] || []).some((key) => permissions.includes(key)));
-  const togglePerson = (person) => setSelectedPeople((current) => current.some((item) => personId(item) === personId(person)) ? current.filter((item) => personId(item) !== personId(person)) : [...current, person]);
+  const togglePerson = (person) => {
+    const id = personId(person);
+    const isSelected = selectedPeople.some((item) => personId(item) === id);
+    if (isSelected) {
+      setIndividualPeople((current) => current.filter((item) => personId(item) !== id));
+      setExcludedFromTeams((current) => Object.fromEntries(Object.entries(current).map(([key, ids]) => [key, ids.includes(id) ? ids : [...ids, id]])));
+      setSelectedPeople((current) => current.filter((item) => personId(item) !== id));
+    } else {
+      setIndividualPeople((current) => current.some((item) => personId(item) === id) ? current : [...current, person]);
+      setExcludedFromTeams((current) => Object.fromEntries(Object.entries(current).map(([key, ids]) => [key, ids.filter((value) => value !== id)])));
+      setSelectedPeople((current) => current.some((item) => personId(item) === id) ? current : [...current, person]);
+    }
+  };
+  const toggleTeam = (group) => {
+    const members = group.allMembers || group.members;
+    const ids = members.map(personId);
+    const checkedCount = ids.filter((id) => selectedPeople.some((person) => personId(person) === id)).length;
+    if (checkedCount === ids.length) {
+      setSelectedTeams((current) => { const next = { ...current }; delete next[group.key]; return next; });
+      setExcludedFromTeams((current) => { const next = { ...current }; delete next[group.key]; return next; });
+      setSelectedPeople((current) => current.filter((person) => !ids.includes(personId(person)) || individualPeople.some((item) => personId(item) === personId(person)) || Object.entries(selectedTeams).some(([key, teamGroup]) => key !== group.key && (teamGroup.allMembers || teamGroup.members).some((member) => personId(member) === personId(person)) && !(excludedFromTeams[key] || []).includes(personId(person)))));
+    } else {
+      setSelectedTeams((current) => ({ ...current, [group.key]: group }));
+      setExcludedFromTeams((current) => ({ ...current, [group.key]: [] }));
+      setSelectedPeople((current) => [...current, ...members.filter((person) => !current.some((item) => personId(item) === personId(person)))]);
+    }
+  };
+  const removeTeam = (key) => {
+    const group = selectedTeams[key];
+    if (!group) return;
+    const ids = (group.allMembers || group.members).map(personId);
+    setSelectedTeams((current) => { const next = { ...current }; delete next[key]; return next; });
+    setExcludedFromTeams((current) => { const next = { ...current }; delete next[key]; return next; });
+    setSelectedPeople((current) => current.filter((person) => {
+      const id = personId(person);
+      const selectedIndividually = individualPeople.some((item) => personId(item) === id);
+      const selectedByAnotherTeam = Object.entries(selectedTeams).some(([otherKey, otherTeam]) => {
+        if (otherKey === key || (excludedFromTeams[otherKey] || []).includes(id)) return false;
+        return (otherTeam.allMembers || otherTeam.members).some((member) => personId(member) === id);
+      });
+      return !ids.includes(id) || selectedIndividually || selectedByAnotherTeam;
+    }));
+  };
+  const clearSelection = () => { setSelectedPeople([]); setIndividualPeople([]); setSelectedTeams({}); setExcludedFromTeams({}); };
   const togglePermission = (key, checked) => setPermissions((current) => checked ? [...new Set([...current, key])] : current.filter((item) => item !== key));
   const toggleGroup = (group, checked) => {
     const keys = group.items.map((item) => item.key);
     setPermissions((current) => checked ? [...new Set([...current, ...keys])] : current.filter((key) => !keys.includes(key)));
   };
   const openSaved = (record) => {
-    setSelectedPeople(record.people || []); setPermissions(record.permissions || []); setModuleKey("organizations"); setStage("review"); setSuccess(false);
+    setSelectedPeople(record.people || []); setIndividualPeople(record.people || []); setSelectedTeams({}); setExcludedFromTeams({}); setPermissions(record.permissions || []); setModuleKey("organizations"); setStage("review"); setSuccess(false);
   };
   const confirm = () => {
     assignPeoplePermissions(selectedPeople, permissions);
@@ -166,25 +233,23 @@ export default function Permissions() {
   };
   const goToModule = (key) => { setModuleKey(key); if (stage !== "people") setStage("configure"); };
   const clearFilters = () => { setQuery(""); setDepartment(""); setTeam(""); setOrganizationFilter(""); setRoleFilter(""); };
-  const reset = () => { setStage("people"); setSelectedPeople([]); setPermissions([]); clearFilters(); setSuccess(false); };
+  const reset = () => { setStage("people"); clearSelection(); setPermissions([]); clearFilters(); setSuccess(false); };
 
-  return <main className="iam-page">
-    <header className="iam-header"><div><span className="iam-kicker"><ShieldCheck size={15}/> ACCESS CONTROL</span><h1>Permissions</h1><p>Grant resource-level access to people across your organization.</p></div><div className="iam-header-filters"><label className="iam-org iam-header-filter"><Building2 size={15}/><span className="iam-visually-hidden">Organization</span><select aria-label="Organization" value={organizationFilter} onChange={(event) => setOrganizationFilter(event.target.value)}><option value="">All Organizations</option>{organizationsForFilter.map((value) => <option key={value}>{value}</option>)}</select></label><label className="iam-org iam-header-filter"><span className="iam-visually-hidden">Role</span><select aria-label="Role" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option value="">All Roles</option>{roles.map((value) => <option key={value}>{value}</option>)}</select></label></div></header>
+  return <main className={`iam-page ${stage === "people" ? "is-selecting-people" : ""}`}>
+    <header className="iam-header"><div><span className="iam-kicker"><ShieldCheck size={15}/> ACCESS CONTROL</span><h1>Permissions</h1><p>Grant resource-level access to people across your organization.</p></div><div className="iam-header-filters"><label className="iam-header-filter">Organization<select aria-label="Filter by organization" value={organizationFilter} onChange={(event) => setOrganizationFilter(event.target.value)}><option value="">All Organizations</option>{organizationsForFilter.map((value) => <option key={value}>{value}</option>)}</select></label><label className="iam-header-filter">Role<select aria-label="Filter by role" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option value="">All Roles</option>{roles.map((value) => <option key={value}>{value}</option>)}</select></label></div></header>
     <div className={`iam-layout ${stage === "configure" ? "is-configure" : ""}`}>
       {(stage === "people" || stage === "configure") && <PermissionSidebar moduleKey={moduleKey} permissions={permissions} onSelectModule={goToModule}/>}
       <section className="iam-workspace">
         {(stage === "people" || stage === "configure") && <div className="iam-stage">
           <div className="iam-stage-heading"><div><span className="iam-step">STEP 1 OF 3</span><h2>Select people</h2><p>Choose one or more employees who will receive the access you configure.</p></div><span className="iam-step-count">01 <span>/ 03</span></span></div>
-          <div className="iam-filters">
-            <label className="iam-search-label">Search by name<div className="iam-search"><Search size={17}/><input aria-label="Search employees by name" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search employees, e.g. Janani"/>{query && <button className="iam-clear-search" type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={15}/></button>}</div></label>
+          <div className="iam-search-panel"><div className="iam-filters">
+            <label className="iam-search-label">Search people<div className="iam-search"><Search size={17}/><input aria-label="Search employees, organization, department, team or role" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search employees, organizations, teams…"/>{query && <button className="iam-clear-search" type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={15}/></button>}</div></label>
             <label>Department<select value={department} onChange={(event) => { setDepartment(event.target.value); setTeam(""); }}><option value="">All Departments</option>{departments.map((value) => <option key={value}>{value}</option>)}</select></label>
             <label>Team<TeamSelect value={team} teams={teams} onChange={setTeam}/></label>
-          </div>
+          </div></div>
           {hasFilters && <div className="iam-results-bar"><span><b>{candidates.length}</b> {candidates.length === 1 ? "employee" : "employees"} {candidates.length === 1 ? "matches" : "match"} your filters</span><button className="iam-text-button" type="button" onClick={clearFilters}>Clear filters</button>{selectedPeople.length > 0 && <span>{selectedPeople.length} selected</span>}</div>}
-          <div className={`iam-people-list ${hasFilters ? "has-results" : "is-empty"}`}>{hasFilters ? candidates.map((person) => { const checked = selectedPeople.some((item) => personId(item) === personId(person)); return <label className={`iam-person ${checked ? "selected" : ""}`} key={personId(person)}><input type="checkbox" checked={checked} onChange={() => togglePerson(person)}/><span className="iam-avatar">{person.name?.split(/\s+/).map((word) => word[0]).slice(0, 2).join("").toUpperCase()}</span><span className="iam-person-main"><b>{person.name}</b><small>{person.department} · {person.team || "No team"} · {organizationLabel(person.organization)} · {person.role || "No role"}</small></span></label>; }) : <div className="iam-empty"><span className="iam-empty-icon"><Users size={23}/><Search size={14}/></span><b>Find People</b><span>Search for employees or apply a filter to see matching people.</span><small>Use department, team, organization and role together.</small></div>}{hasFilters && !candidates.length && <div className="iam-empty"><span className="iam-empty-icon"><Search size={22}/></span><b>No employees found</b><span>Try adjusting your search or filters.</span></div>}</div>
-          {selectedPeople.length > 0 && <div className="iam-selection-summary"><div><b>{selectedPeople.length} {selectedPeople.length === 1 ? "Employee" : "Employees"} Selected</b><div>{selectedPeople.map((person) => <span className="iam-chip" key={personId(person)}>{person.name}<button type="button" aria-label={`Remove ${person.name}`} onClick={() => togglePerson(person)}><X size={13}/></button></span>)}</div></div><button className="iam-text-button" type="button" onClick={() => setSelectedPeople([])}>Clear selection</button></div>}
+          <div className={`iam-people-list ${hasFilters ? "has-results" : "is-empty"}`}>{!hasFilters ? <div className="iam-empty"><span className="iam-empty-icon"><Users size={23}/><Search size={14}/></span><b>Search to find people</b><span>Search for employees, departments or teams to get started.</span></div> : !candidates.length ? <div className="iam-empty"><span className="iam-empty-icon"><Search size={22}/></span><b>No employees found</b><span>Try adjusting your search or filters.</span></div> : hierarchy.map((org) => { const orgKey = `org:${org.name}`; const orgOpen = expandedGroups[orgKey] !== false; return <section className="iam-tree-org" key={org.name}><button type="button" className="iam-tree-heading iam-tree-org-heading" aria-expanded={orgOpen} onClick={() => setExpandedGroups((current) => ({ ...current, [orgKey]: !orgOpen }))}>{orgOpen ? <ChevronDown size={16}/> : <ChevronRight size={16}/>}<Building2 size={15}/><b>{org.name}</b><small>{org.departments.reduce((sum, item) => sum + item.teams.reduce((n, teamGroup) => n + teamGroup.members.length, 0), 0)} matching</small></button>{orgOpen && org.departments.map((dept) => { const deptKey = `${orgKey}:dept:${dept.name}`; const deptOpen = expandedGroups[deptKey] !== false; return <section className="iam-tree-department" key={dept.name}><button type="button" className="iam-tree-heading iam-tree-dept-heading" aria-expanded={deptOpen} onClick={() => setExpandedGroups((current) => ({ ...current, [deptKey]: !deptOpen }))}>{deptOpen ? <ChevronDown size={15}/> : <ChevronRight size={15}/>}<b>{dept.name}</b></button>{deptOpen && dept.teams.map((group) => { const total = group.allMembers.length; const count = group.allMembers.filter((person) => selectedPeople.some((item) => personId(item) === personId(person))).length; const isChecked = count === total && count > 0; const mixed = count > 0 && !isChecked; const groupKey = `${deptKey}:team:${group.key}`; const isOpen = expandedGroups[groupKey] !== false; return <section className="iam-tree-team" key={group.key}><div className="iam-tree-team-heading"><button type="button" className="iam-tree-expand" aria-label={`${isOpen ? "Collapse" : "Expand"} ${group.name}`} aria-expanded={isOpen} onClick={() => setExpandedGroups((current) => ({ ...current, [groupKey]: !isOpen }))}>{isOpen ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button><IndeterminateCheckbox checked={isChecked} mixed={mixed} onChange={() => toggleTeam(group)} aria-label={`Select ${group.name}, ${total} employees`}/><button type="button" className="iam-tree-team-label" onClick={() => setExpandedGroups((current) => ({ ...current, [groupKey]: !isOpen }))}><b>{group.name}</b><small>{count}/{total} selected · {total} employees</small></button></div>{isOpen && group.members.map((person) => { const checked = selectedPeople.some((item) => personId(item) === personId(person)); return <label className={`iam-person ${checked ? "selected" : ""}`} key={personId(person)}><input type="checkbox" checked={checked} onChange={() => togglePerson(person)}/><span className="iam-avatar">{person.name?.split(/\s+/).map((word) => word[0]).slice(0, 2).join("").toUpperCase()}</span><span className="iam-person-main"><b>{person.name}</b><small>{person.employeeId || person.code} · {organizationLabel(person.organization)} · {person.department} · {person.team} · {person.role || "No role"}</small></span></label>; })}</section>; })}</section>; })}</section>; })}</div>
           <footer className="iam-footer"><span>Select at least one person to continue</span><button className="iam-primary" disabled={!selectedPeople.length} onClick={() => setStage("configure")}>Next <ArrowRight size={16}/></button></footer>
-          {saved.length > 0 && <div className="iam-saved-list"><div><b>Saved access configurations</b><span>Reopen a previous confirmation to review its access.</span></div>{saved.map((record) => <button type="button" key={record.id} onClick={() => openSaved(record)}><span><b>{(record.people || []).map((person) => person.name).join(", ")}</b><small>{record.organization} · {(record.permissions || []).length} permissions</small></span><ChevronRight size={16}/></button>)}</div>}
         </div>}
 
         {stage === "configure" && <div className="iam-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setStage("people"); }}>
