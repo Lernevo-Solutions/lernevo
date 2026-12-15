@@ -171,7 +171,7 @@ export default function Permissions() {
   return <main className="iam-page">
     <header className="iam-header"><div><span className="iam-kicker"><ShieldCheck size={15}/> ACCESS CONTROL</span><h1>Permissions</h1><p>Grant resource-level access to people across your organization.</p></div><div className="iam-header-filters"><label className="iam-org iam-header-filter"><Building2 size={15}/><span className="iam-visually-hidden">Organization</span><select aria-label="Organization" value={organizationFilter} onChange={(event) => setOrganizationFilter(event.target.value)}><option value="">All Organizations</option>{organizationsForFilter.map((value) => <option key={value}>{value}</option>)}</select></label><label className="iam-org iam-header-filter"><span className="iam-visually-hidden">Role</span><select aria-label="Role" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option value="">All Roles</option>{roles.map((value) => <option key={value}>{value}</option>)}</select></label></div></header>
     <div className={`iam-layout ${stage === "configure" ? "is-configure" : ""}`}>
-      {stage === "people" && <PermissionSidebar moduleKey={moduleKey} permissions={permissions} onSelectModule={goToModule}/>}
+      {(stage === "people" || stage === "configure") && <PermissionSidebar moduleKey={moduleKey} permissions={permissions} onSelectModule={goToModule}/>}
       <section className="iam-workspace">
         {(stage === "people" || stage === "configure") && <div className="iam-stage">
           <div className="iam-stage-heading"><div><span className="iam-step">STEP 1 OF 3</span><h2>Select people</h2><p>Choose one or more employees who will receive the access you configure.</p></div><span className="iam-step-count">01 <span>/ 03</span></span></div>
@@ -190,7 +190,7 @@ export default function Permissions() {
         {stage === "configure" && <div className="iam-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setStage("people"); }}>
           <section className="iam-drawer" role="dialog" aria-modal="true" aria-labelledby="iam-drawer-title">
           <header className="iam-drawer-header"><div><span className="iam-step">STEP 2 OF 3 · ACCESS CONFIGURATION</span><h2 id="iam-drawer-title">Configure Access</h2><p>{selectedPeople.length} {selectedPeople.length === 1 ? "person" : "people"} selected · Changes are saved after confirmation.</p></div><button className="iam-close" type="button" aria-label="Close Configure Access" onClick={() => setStage("people")}><X size={19}/></button></header>
-          <div className="iam-drawer-body"><PermissionSidebar moduleKey={moduleKey} permissions={permissions} onSelectModule={goToModule}/><div className="iam-drawer-content">
+          <div className="iam-drawer-body"><div className="iam-drawer-content">
           <button className="iam-back iam-back-top" type="button" onClick={() => setStage("people")}><ArrowLeft size={16}/> Back to People</button>
           <div className="iam-stage-heading"><div><span className="iam-step">STEP 2 OF 3 · CONFIGURE ACCESS</span><h2>{activeModule?.label}</h2><p>Select the resource permissions to grant. Your choices stay in place as you move between modules.</p></div><span className="iam-step-count">{selectedPeople.length} <span>people</span></span></div>
           <section className="iam-config-main" aria-label="Resource permissions">
