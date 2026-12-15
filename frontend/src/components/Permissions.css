@@ -82,3 +82,4 @@
 
 .iam-layout:not(.is-configure) .iam-footer{justify-content:flex-start}
 .iam-layout:not(.is-configure) .iam-footer .iam-primary{order:-1}
+.iam-nav-item.active{background:#e1ebff}
