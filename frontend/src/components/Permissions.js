@@ -100,7 +100,7 @@ function PermissionSidebar({ moduleKey, permissions, onSelectModule }) {
       {PERMISSION_MODULES.filter((module) => module.section === section.id).map((module) => {
         const Icon = ICONS[module.key];
         const hasPermissions = permissions.some((key) => (PERMISSION_KEYS_BY_MODULE[module.key] || []).includes(key));
-        return <button key={module.key} type="button" className={`iam-nav-item ${moduleKey === module.key ? "active" : ""}`} onClick={() => onSelectModule(module.key)}><Icon size={17}/><span>{module.label}</span>{hasPermissions && <i aria-label="Permissions selected"/>}</button>;
+        return <button key={module.key} type="button" className={`iam-nav-item ${module.label === "Compliance Documents" ? "iam-nav-item-compliance-documents" : ""} ${moduleKey === module.key ? "active" : ""}`} onClick={() => onSelectModule(module.key)}><Icon size={17}/><span>{module.label}</span>{hasPermissions && <i aria-label="Permissions selected"/>}</button>;
       })}
     </section>)}
   </aside>;
@@ -125,6 +125,7 @@ export default function Permissions() {
     return [...new Map(combined.map((person) => [personId(person), person])).values()];
   }, [users, assignments, organizations]);
   const [stage, setStage] = useState("people");
+  const [isClosingConfigure, setIsClosingConfigure] = useState(false);
   const [query, setQuery] = useState("");
   const [department, setDepartment] = useState("");
   const [team, setTeam] = useState("");
@@ -232,6 +233,14 @@ export default function Permissions() {
     setSaved(next); setSuccess(true);
   };
   const goToModule = (key) => { setModuleKey(key); if (stage !== "people") setStage("configure"); };
+  const closeConfigure = () => {
+    if (isClosingConfigure) return;
+    setIsClosingConfigure(true);
+    window.setTimeout(() => {
+      setStage("people");
+      setIsClosingConfigure(false);
+    }, 420);
+  };
   const clearFilters = () => { setQuery(""); setDepartment(""); setTeam(""); setOrganizationFilter(""); setRoleFilter(""); };
   const reset = () => { setStage("people"); clearSelection(); setPermissions([]); clearFilters(); setModuleKey("organizations"); setExpandedGroups({}); setSuccess(false); };
 
@@ -252,12 +261,11 @@ export default function Permissions() {
           <footer className="iam-footer">{!selectedPeople.length && <span>Select at least one person to continue</span>}<button className="iam-primary" disabled={!selectedPeople.length} onClick={() => setStage("configure")}>Next <ArrowRight size={16}/></button></footer>
         </div>}
 
-        {stage === "configure" && <div className="iam-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setStage("people"); }}>
-          <section className="iam-drawer" role="dialog" aria-modal="true" aria-labelledby="iam-drawer-title">
-          <header className="iam-drawer-header"><div><span className="iam-step">STEP 2 OF 3 · ACCESS CONFIGURATION</span><h2 id="iam-drawer-title">Configure Access</h2><p>{selectedPeople.length} {selectedPeople.length === 1 ? "person" : "people"} selected · Changes are saved after confirmation.</p></div><button className="iam-close" type="button" aria-label="Close Configure Access" onClick={() => setStage("people")}><X size={19}/></button></header>
+        {stage === "configure" && <div className={`iam-drawer-backdrop ${isClosingConfigure ? "is-closing" : ""}`} onMouseDown={(event) => { if (event.target === event.currentTarget) closeConfigure(); }}>
+          <section className={`iam-drawer ${isClosingConfigure ? "is-closing" : ""}`} role="dialog" aria-modal="true" aria-labelledby="iam-drawer-title">
+          <header className="iam-drawer-header"><button className="iam-close" type="button" aria-label="Close Configure Access" onClick={closeConfigure}><X size={19}/></button></header>
           <div className="iam-drawer-body"><div className="iam-drawer-content">
-          <button className="iam-back iam-back-top" type="button" onClick={() => setStage("people")}><ArrowLeft size={16}/> Back to People</button>
-          <div className="iam-stage-heading"><div><span className="iam-step">STEP 2 OF 3 · CONFIGURE ACCESS</span><h2>{activeModule?.label}</h2><p>Select the resource permissions to grant. Your choices stay in place as you move between modules.</p></div><span className="iam-step-count">{selectedPeople.length} <span>people</span></span></div>
+          <div className="iam-stage-heading"><div><span className="iam-step iam-config-step">STEP 2 OF 3 · ACCESS CONFIGURATION</span><h2 id="iam-drawer-title">{activeModule?.label}</h2><p>Select the resource permissions to grant. Your choices stay in place as you move between modules.</p></div><span className="iam-step-count">{selectedPeople.length} <span>people</span></span></div>
           <section className="iam-config-main" aria-label="Resource permissions">
             <div className="iam-resource-heading"><div><span>RESOURCE PERMISSIONS</span><small>{activeModule?.groups.reduce((sum, group) => sum + group.items.length, 0) || 0} available permissions in this module</small></div><span>{(PERMISSION_KEYS_BY_MODULE[moduleKey] || []).filter((key) => permissions.includes(key)).length} selected</span></div>
             <div className="iam-groups">{activeModule?.groups.map((group) => {

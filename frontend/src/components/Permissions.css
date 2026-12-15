@@ -10,14 +10,17 @@
 .iam-page{padding-top:12px}.iam-header{margin-bottom:10px}
 .iam-layout.is-configure{grid-template-columns:242px minmax(0,1fr)}
 .iam-drawer-backdrop,.iam-preview-backdrop{position:fixed;z-index:1000;inset:0;display:flex;justify-content:flex-end;background:#101d3290;backdrop-filter:blur(2px)}
-.iam-drawer{display:flex;width:min(980px,94vw);height:100%;flex-direction:column;background:#fff;box-shadow:-14px 0 42px #14233a24;animation:iam-slide-in .24s ease-out}
-@keyframes iam-slide-in{from{transform:translateX(100%)}to{transform:translateX(0)}}
-.iam-drawer-header{display:flex;flex:none;align-items:flex-start;justify-content:space-between;gap:20px;padding:21px 25px 17px;border-bottom:1px solid var(--iam-line);background:#fff}
+.iam-drawer{position:relative;display:flex;width:min(980px,94vw);height:100%;flex-direction:column;background:#fff;box-shadow:-14px 0 42px #14233a24;animation:iam-slide-in .42s cubic-bezier(.16,1,.3,1) both;will-change:transform,opacity}
+.iam-drawer.is-closing{animation:iam-slide-out .36s cubic-bezier(.4,0,1,1) both}
+.iam-drawer-backdrop.is-closing{pointer-events:none}
+@keyframes iam-slide-in{from{transform:translateX(48px);opacity:.78}to{transform:translateX(0);opacity:1}}
+@keyframes iam-slide-out{from{transform:translateX(0);opacity:1}to{transform:translateX(48px);opacity:.78}}
+.iam-drawer-header{position:absolute;z-index:2;top:0;right:0;display:flex;width:fit-content;align-items:flex-start;justify-content:flex-end;padding:21px 25px 17px;border:0;background:transparent}
 .iam-drawer-header h2{margin:7px 0 4px;color:#1e2c43;font-size:21px}.iam-drawer-header p{margin:0;color:var(--iam-muted);font-size:12px}
 .iam-close{display:grid;width:36px;height:36px;flex:none;place-items:center;border:1px solid var(--iam-line);border-radius:8px;background:white;color:#66758c;cursor:pointer}.iam-close:hover{background:#f4f7fc;color:#263a58}
 .iam-drawer-body{display:grid;min-height:0;flex:1;grid-template-columns:228px minmax(0,1fr)}
 .iam-drawer-body>.iam-sidebar{position:static;max-height:none;overflow:auto;border:0;border-right:1px solid var(--iam-line);border-radius:0;padding:16px 10px}
-.iam-drawer-content{display:flex;min-width:0;flex-direction:column;overflow:auto;padding:18px 22px 0;overscroll-behavior:contain}.iam-drawer-content>.iam-stage-heading{margin-bottom:12px}.iam-drawer-content>.iam-back-top{align-self:flex-start}
+.iam-drawer-content{display:flex;min-width:0;flex-direction:column;overflow:auto;padding:18px 22px 0;overscroll-behavior:contain}.iam-drawer-content>.iam-stage-heading{margin:0 0 8px;padding-right:50px}.iam-drawer-content>.iam-stage-heading h2{margin-top:0}.iam-drawer-content .iam-config-step{margin-bottom:7px}.iam-drawer-content>.iam-back-top{align-self:flex-start;margin-bottom:8px}.iam-drawer-content>.iam-config-main .iam-resource-heading{margin:12px 0 8px}
 .iam-drawer-content>.iam-footer{position:sticky;bottom:0;z-index:1;flex:none;margin-top:auto;background:#fff}
 .iam-preview-backdrop{align-items:center;justify-content:center;padding:22px;overflow:auto}
 .iam-preview-modal{width:min(900px,100%);max-height:min(90vh,900px);overflow:auto;border:1px solid #dce4f0;border-radius:14px;background:#fff;box-shadow:0 24px 70px #0c1b3370;animation:iam-modal-in .18s ease-out}
@@ -49,7 +52,7 @@
 .admin-layout:has(.iam-drawer-backdrop) .lv-sidebar-slot{filter:blur(1.25px) brightness(.78);transition:filter .22s ease}
 .lv-sidebar-slot{transition:filter .22s ease}
 .iam-drawer-backdrop{position:fixed;z-index:1000;inset:64px 0 0 272px;display:flex;justify-content:flex-end;background:#101d3266;backdrop-filter:blur(2px)}
-.iam-drawer{width:min(980px,calc(100vw - 550px));min-width:0;height:100%;margin-right:max(28px,calc(100vw - 1502px));animation:iam-slide-in .28s cubic-bezier(.22,.75,.25,1) both;will-change:transform}
+.iam-drawer{width:min(980px,calc(100vw - 550px));min-width:0;height:100%;margin-right:max(28px,calc(100vw - 1502px));animation:iam-slide-in .42s cubic-bezier(.16,1,.3,1) both;will-change:transform,opacity}
 .iam-drawer-body{grid-template-columns:minmax(0,1fr)}
 @media(max-width:1050px) and (min-width:761px){.iam-layout.is-configure{left:280px;right:18px;grid-template-columns:205px minmax(0,1fr);gap:12px}.iam-drawer{width:calc(100vw - 510px);min-width:0;margin-right:25px}}
 @media(max-width:760px){.iam-layout.is-configure{position:fixed;top:64px;right:0;bottom:0;left:272px;grid-template-columns:minmax(125px,36%) minmax(0,1fr);gap:8px}.iam-layout.is-configure>.iam-sidebar{position:relative;z-index:1001;top:auto;right:auto;left:auto;align-self:stretch;width:auto;height:auto;max-height:none;min-height:0;overflow-y:auto;padding:12px 6px;border-radius:10px}.iam-drawer-backdrop{inset:64px 0 0 272px}.iam-drawer{width:calc(64vw - 182px);min-width:0;height:100%;margin-right:0}.iam-drawer-body{grid-template-columns:minmax(0,1fr)}}
@@ -110,6 +113,8 @@
 .iam-review-permission-name{display:flex;min-width:0;align-items:center;gap:7px;color:#354963;font-size:11px;font-weight:600}
 .iam-review-permission-name svg{flex:none;color:#39876a}
 .iam-preview-modal .iam-review-group code{max-width:48%;padding:3px 5px;border:1px solid #e8edf4;border-radius:4px;background:#f5f7fa;color:#7b899d;font-size:9px}
+.iam-layout:not(.is-configure)>.iam-sidebar .iam-nav-item-compliance-documents{gap:6px;padding-right:5px;padding-left:5px;white-space:nowrap;flex-wrap:nowrap}
+.iam-layout:not(.is-configure)>.iam-sidebar .iam-nav-item-compliance-documents>span{flex:0 0 auto;white-space:nowrap}
 .iam-preview-modal .iam-no-access{margin:0;padding:13px;border:1px dashed #dce5f1;border-radius:8px;background:#f8faff;color:#718199;font-size:12px}
 @media(max-width:760px){.iam-preview-modal .iam-review-section{padding:11px}.iam-preview-modal .iam-review-people{grid-template-columns:minmax(0,1fr)}.iam-review-person-heading{align-items:flex-start;flex-direction:column;gap:5px}.iam-review-context>span{font-size:9px}.iam-preview-modal .iam-review-group ul{grid-template-columns:minmax(0,1fr)}.iam-preview-modal .iam-review-group li{align-items:flex-start;flex-direction:column}.iam-preview-modal .iam-review-group code{max-width:100%}}
 .iam-preview-modal{position:relative}
