@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import "./Edit.css";
+import { publishCourse } from "./PublishCourse";
 import { Logo, BrandName, BrandEditor, LogoPanel, EditableBrand, useBrand } from "./Logo";   // editable logo (Logo.js + Logo.css)
 
 /* =========================================================
@@ -1256,7 +1257,7 @@ const courseStats = (course) => {
 };
 
 /* ---------- editor ---------- */
-export default function Edit({ course, onBack, onPreview, onDuration, startSlideId }) {
+export default function Edit({ course, onBack, onPreview, onDuration, onPublished, startSlideId }) {
   // course duration (minutes) typed in Create content: shown in Settings and kept in sync with the course card
   const [courseMin, setCourseMin] = useState(String(course.min || 20));
   const KEY = `lernevo.edit.${course.id}`;
@@ -2087,7 +2088,7 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
           <div className="pe-mo-card" role="dialog" aria-label="Check before publishing" onClick={(e) => e.stopPropagation()}>
             <div className="pe-mo-h">
               <span className={`pe-mo-i${chk.length ? " warn" : ""}`}><Ic n={chk.length ? "x" : "check"} size={18} /></span>
-              <div><b>{chk.length ? `${chk.length} slide${chk.length === 1 ? "" : "s"} need a look` : "Everything looks good"}</b><small>{chk.length ? "Fix these before learners see the course" : `All ${slides.length} slides passed the check`}</small></div>
+              <div><b>{chk.length ? `${chk.length} slide${chk.length === 1 ? "" : "s"} need a look` : "Publish this course?"}</b><small>{chk.length ? "Fix these before learners see the course" : `All ${slides.length} slides passed the check. Learners will see this version.`}</small></div>
               <button className="pe-mo-x" onClick={() => setChk(null)} aria-label="Close"><Ic n="x" size={14} /></button>
             </div>
             {chk.length > 0 && (
@@ -2101,8 +2102,16 @@ export default function Edit({ course, onBack, onPreview, onDuration, startSlide
               </div>
             )}
             <div className="pe-mo-f">
-              <button className="pe-btn" onClick={() => setChk(null)}>{chk.length ? "Fix first" : "Close"}</button>
-              <button className="pe-btn pe-primary" onClick={() => { setChk(null); flash("Published to learners (demo)"); }}><Ic n="send" size={14} /> {chk.length ? "Publish anyway" : "Publish"}</button>
+              <button className="pe-btn" onClick={() => setChk(null)}>{chk.length ? "Fix first" : "Cancel"}</button>
+              <button className="pe-btn pe-primary" onClick={async () => {
+                setChk(null); flash("Publishing…");
+                try {
+                  const r = await publishCourse({ ...course, title }, slides, brand);
+                  flash(`Published (version ${r.version})`);
+                  setTimeout(() => onPublished && onPublished(r), 1200);   // toast kaattitu course list-ku thirumbum
+                }
+                catch (e) { flash(`Publish failed: ${e.message}`); }
+              }}><Ic n="send" size={14} /> {chk.length ? "Publish anyway" : "Publish"}</button>
             </div>
           </div>
         </div>

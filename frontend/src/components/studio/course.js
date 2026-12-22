@@ -1175,7 +1175,7 @@ export default function Course() {
         <Preview key={`${current.id}-${startSlide}`} course={current} startSlide={startSlide} onExit={() => setView("courses")} onClose={() => setView("editor")} onFinish={() => setView("courses")} />
       )}
       {view === "editor" && (
-        <Edit course={current} onDuration={(m) => { setCourses((cs) => cs.map((x) => (x.id === current.id ? { ...x, min: m } : x))); setCurrent((c) => ({ ...c, min: m })); }} onBack={() => setView("courses")} onPreview={(idx) => { setStartSlide(typeof idx === "number" ? idx : null); setView("landing"); }} />
+        <Edit course={current} onPublished={(r) => { const up = (x) => ({ ...x, status: "Published", version: r.version, backendId: r.id, edited: "just now" }); setCourses((cs) => cs.map((x) => (x.id === current.id ? up(x) : x))); setCurrent((c) => up(c)); setView("courses"); }} onDuration={(m) => { setCourses((cs) => cs.map((x) => (x.id === current.id ? { ...x, min: m } : x))); setCurrent((c) => ({ ...c, min: m })); }} onBack={() => setView("courses")} onPreview={(idx) => { setStartSlide(typeof idx === "number" ? idx : null); setView("landing"); }} />
       )}
     </div>
   );

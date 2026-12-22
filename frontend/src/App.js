@@ -80,7 +80,7 @@ import QuestionBank from "./components/studio/QuestionBank";
 import { CertificateEditor } from "./components/studio/Certificate";
 import { PermissionsProvider, useHasPermission } from "./components/permissionSystem";
 import CoursesPage from "./components/CoursesPage";
-
+import LaunchTest from "./components/studio/LaunchTest";
 function PermissionRoute({ permission, children }) {
   const allowed = useHasPermission(permission);
   return allowed ? children : <Navigate to="/admin-dashboard" replace />;
@@ -332,6 +332,7 @@ const AppLayout = () => {
     <Route path="/hrreport" element={<PermissionRoute permission="hr_reports.view"><AdminLayout><Hrreport /></AdminLayout></PermissionRoute>} />
     <Route path="/users" element={<PermissionRoute permission="users.view"><AdminLayout><Userscreation /></AdminLayout></PermissionRoute>} />
     
+<Route path="/launch" element={<LaunchTest />} />
           {/* Home Page */}
           <Route
             path="/homestudio"
