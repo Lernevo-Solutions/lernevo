@@ -43,6 +43,7 @@ from .trainer_views import (
     TrainerRolesChangeRoleAPIView,
 )
 from .views import UserAssignmentOptionsView, UserAssignmentViewSet
+from .content import urlpatterns as content_urls
 # ✅ ROUTER
 router = DefaultRouter()
 router.register(r'resumes', ResumeViewSet, basename='resume')
@@ -101,6 +102,8 @@ urlpatterns = [
     path('trainer/roles/change-role/', TrainerRolesChangeRoleAPIView.as_view(), name='trainer-roles-change-role'),
   path('roles/assign-trainer/', AssignTrainerAPIView.as_view(), name='roles-assign-trainer'),
   path('assignment-options/', UserAssignmentOptionsView.as_view(), name='assignment-options'),
+    *content_urls,
+    
     # 🔥 IMPORTANT (ADD THIS LINE)
     path('', include(router.urls)),
 ]

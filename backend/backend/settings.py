@@ -180,3 +180,4 @@ CSRF_TRUSTED_ORIGINS = os.environ.get(
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 PRIMARY_MANAGER_EMAIL = "saran@gmail.com"
+DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
