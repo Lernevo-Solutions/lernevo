@@ -408,3 +408,5 @@ def payslip(request, me, _manager):
             with transaction.atomic():
                 act(me, d, year, month)
     return Response({"state": state(me, is_hr, year, month), "result": result})
+
+
