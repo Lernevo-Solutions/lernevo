@@ -24,7 +24,6 @@ import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import api from "../api";
 import RolesStart from "./RolesStart";
-import { usePermissionSystem } from "./permissionSystem";
 const PAGE_SIZE = 10;
 const EMPTY_OPTIONS = { users: [], jobCodes: [], statuses: [] };
 
@@ -217,7 +216,8 @@ function AssignModal({ initial, options, organizationFilter, onClose, onSave }) 
 /* ============================== USER ASSIGNMENTS PAGE ============================== */
 
 export default function UserAssignments({ organizationFilter = "", embedded = false, onAssignmentsChange } = {}) {
-  const { hasPermission } = usePermissionSystem();
+  const [access, setAccess] = useState([]);
+  const hasPermission = (key) => access.includes(key); // server sonnadhu mattum
   const [assignments, setAssignments] = useState([]);
   const [options, setOptions] = useState(EMPTY_OPTIONS);
   const [loading, setLoading] = useState(true);
@@ -235,10 +235,14 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
 
   async function loadData() {
     try {
-      const [list, opts] = await Promise.all([api.get("/user-assignments/"), api.get("/user-accounts/options/")]);
-      setAssignments(list.data);
-      setOptions(opts.data);
-      onAssignmentsChange?.(list.data);
+      const { data: opts } = await api.get("/user-accounts/options/");
+      setOptions(opts);
+      setAccess(opts.access);
+      if (opts.access.includes("user_assignments.view")) {
+        const { data } = await api.get("/user-assignments/");
+        setAssignments(data);
+        onAssignmentsChange?.(data);
+      }
     } catch (err) {
       setImportError(errorText(err));
     } finally {
@@ -377,7 +381,7 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
           {hasPermission("roles.view") && <button type="button" role="tab" aria-selected={activeSection === "roles"} className={activeSection === "roles" ? "active" : ""} onClick={() => setActiveSection("roles")}><ShieldCheck size={15}/> Roles</button>}
         </div>
 
-        {activeSection === "roles" ? <RolesStart /> : <>
+        {activeSection === "roles" ? <RolesStart organizationName={organizationFilter} /> : <>
         {importError && <div className="import-error">{importError}</div>}
 
         {/* ===== Toolbar ===== */}
@@ -415,7 +419,7 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
             </thead>
             <tbody>
               {pageRows.length === 0 ? (
-                <tr><td colSpan={9} className="admin-empty">{loading ? "Loading..." : "No assignments found."}</td></tr>
+                <tr><td colSpan={9} className="admin-empty">{loading ? "Loading..." : !hasPermission("user_assignments.view") ? "You don’t have permission to view assignments." : "No assignments found."}</td></tr>
               ) : (
                 pageRows.map((a) => (
                   <tr key={a.id}>

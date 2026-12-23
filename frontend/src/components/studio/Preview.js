@@ -834,6 +834,7 @@ function Landing({ course, slides, onStart, onExit }) {
     nar.play({ id: "intro", voice: { mode: "tts", lang: "en-IN" } }, { text: `${course.title}. ${course.desc}` });
   };
   const start = () => {
+    if (!name.trim()) { document.getElementById("pl-name")?.focus(); return; } // name kattayam
     nar.stop();
     onStart(name.trim(), auto);
   };
@@ -886,7 +887,7 @@ function Landing({ course, slides, onStart, onExit }) {
           <div className="pl-input"><Ic n="user" size={17} /><input id="pl-name" placeholder="e.g. Aarav Sharma" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && start()} /></div>
 
           <div className="pl-actions">
-            <button className="pl-start" onClick={start}><Ic n="play" size={13} fill /> Start course</button>
+            <button className="pl-start" onClick={start} disabled={!name.trim()} style={name.trim() ? undefined : { opacity: 0.5, cursor: "not-allowed" }}><Ic n="play" size={13} fill /> Start course</button>
             <button className="pl-exit" onClick={onExit}>Exit preview</button>
           </div>
         </section>
@@ -915,7 +916,7 @@ function Landing({ course, slides, onStart, onExit }) {
 export default function Preview({ course, onExit, onClose, onFinish, startSlide }) {
   const jump = typeof startSlide === "number";          // opened from the editor on a chosen slide
   const slides = useMemo(() => loadSlides(course), [course]);
-  const saved = useMemo(() => { if (typeof startSlide === "number") return null; try { const v = JSON.parse(localStorage.getItem(`lernevo.progress.${course.id}`)); return v && typeof v.i === "number" && v.i > 0 && v.i < slides.length - 1 ? v : null; } catch (e) { return null; } }, [course.id, startSlide, slides]);
+  const saved = useMemo(() => { if (typeof startSlide === "number") return null; try { const v = JSON.parse(localStorage.getItem(`lernevo.progress.${course.id}`)); return v && typeof v.i === "number" && String(v.name || "").trim() && v.i > 0 && v.i < slides.length - 1 ? v : null; } catch (e) { return null; } }, [course.id, startSlide, slides]);
   const [stage, setStage] = useState(jump || saved ? "play" : "landing");
   const [learner, setLearner] = useState((saved && saved.name) || "");
   const [auto, setAuto] = useState(false);

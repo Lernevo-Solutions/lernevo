@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./Offboarding.css";
 import api from "../api";
+import { useHasPermission } from "./permissionSystem";
 
 /* ---------- Constants (keys must match offboarding.py) ---------- */
 const DEPARTMENTS = ["Engineering", "Human Resources", "Finance", "Sales", "Marketing", "Operations", "Design"];
@@ -255,6 +256,14 @@ export default function Offboarding() {
   const [modal, setModal] = useState(null); // { type, id?, emp? }
   const [openId, setOpenId] = useState(null); // row expanded inline
   const [toast, setToast] = useState("");
+  const canCreate = useHasPermission("offboarding.create");
+  const canUpdate = useHasPermission("offboarding.update");
+  const canDelete = useHasPermission("offboarding.delete");
+  const canRelieve = useHasPermission("offboarding.relieve");
+  const canReopen = useHasPermission("offboarding.reopen");
+  const canSettle = useHasPermission("offboarding.settlement.update");
+  const allowed = (k, v) => (k === "relievedOn" ? (v ? canRelieve : canReopen) : k === "fnfAmount" || k === "fnfStatus" ? canSettle : canUpdate);
+  const denied = () => notify("You do not have access to do this.");
 
   const notify = (m) => { setToast(m); setTimeout(() => setToast(""), 2500); };
   const pending = useRef({}); // id -> { data, timer }
@@ -270,6 +279,7 @@ export default function Offboarding() {
   };
   // update the screen at once, save after the user stops typing
   const patch = (id, p) => {
+    if (!Object.entries(p).every(([k, v]) => allowed(k, v))) return denied();
     local(id, p);
     const item = pending.current[id] || { data: {} };
     clearTimeout(item.timer);
@@ -312,6 +322,7 @@ export default function Offboarding() {
     } catch (err) { fail(err); }
   };
   const relieve = async (e) => {
+    if (!canRelieve) return denied();
     if (doneCount(e) < CHECKLIST.length) return notify("Complete all clearance items first");
     if (e.fnfStatus !== "Paid") return notify("Mark full and final settlement as Paid first");
     if (await flush(e.id, { relievedOn: today() })) { await load(); notify(`${e.name} relieved`); }
@@ -347,9 +358,11 @@ export default function Offboarding() {
           <h1>Offboarding</h1>
           <p>{summary}</p>
         </div>
-        <button className="ob-btn ob-btn--primary ob-btn--lg ob-top__cta" onClick={() => setModal({ type: "form", emp: blank })}>
-          <span className="ob-plus" aria-hidden="true">+</span> Start offboarding
-        </button>
+        {canCreate && (
+          <button className="ob-btn ob-btn--primary ob-btn--lg ob-top__cta" onClick={() => setModal({ type: "form", emp: blank })}>
+            <span className="ob-plus" aria-hidden="true">+</span> Start offboarding
+          </button>
+        )}
         <div className="ob-kpis">
           <div className="ob-kpi"><span>Leaving within 7 days</span><strong>{stats.soon}</strong></div>
           <div className="ob-kpi"><span>Still on the rolls</span><strong>{stats.live}</strong></div>
@@ -449,8 +462,8 @@ export default function Offboarding() {
                 </div>
 
                 <div className="ob-td ob-rowactions">
-                  <button className="ob-btn ob-btn--quiet" onClick={(ev) => { ev.stopPropagation(); setModal({ type: "form", emp: e }); }}>Edit</button>
-                  <button className="ob-btn ob-btn--quiet ob-btn--danger-text" onClick={(ev) => { ev.stopPropagation(); setModal({ type: "delete", id: e.id }); }}>Delete</button>
+                  {canUpdate && <button className="ob-btn ob-btn--quiet" onClick={(ev) => { ev.stopPropagation(); setModal({ type: "form", emp: e }); }}>Edit</button>}
+                  {canDelete && <button className="ob-btn ob-btn--quiet ob-btn--danger-text" onClick={(ev) => { ev.stopPropagation(); setModal({ type: "delete", id: e.id }); }}>Delete</button>}
                   <button className="ob-btn ob-btn--quiet ob-chevron" aria-label={open ? "Collapse details" : "Expand details"} aria-expanded={open} onClick={(ev) => { ev.stopPropagation(); toggleRow(); }}>▾</button>
                 </div>
               </article>

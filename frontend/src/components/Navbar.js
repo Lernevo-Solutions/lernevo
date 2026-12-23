@@ -388,7 +388,7 @@ export default function Navbar({ onGetStarted }) {
                     </button>
 
                     {/* 🛠️ Admin Panel - visible only for Super Admin & Admin */}
-                    {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
+                    {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || userRole === 'EMPLOYEE') && (
                       <button
                         className="dropdown-item"
                         onClick={() => {

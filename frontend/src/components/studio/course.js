@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./course.css";
-import Edit, { courseStats } from "./Edit";   // new PowerPoint-style editor (edit.js + edit.css)
-import { listCourses } from "./PublishCourse";
+import Edit, { courseStats, loadCourse } from "./Edit";   // new PowerPoint-style editor (edit.js + edit.css)
+import { listCourses, deleteCourse, saveDraft } from "./PublishCourse";
 import Preview from "./Preview"; // voice-guided preview (Preview.js + Preview.css)
 import { Logo, BrandName } from "./Logo"; // editable logo + company name (Logo.js + Logo.css)
 import { CertificateEditor, DEFAULT_CERT } from "./Certificate"; // certificate designer (Certificate.js + Certificate.css)
@@ -531,7 +531,7 @@ function CoverArt({ course }) {
 }
 
 /* ---------- 1. My courses ---------- */
-function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search, q, setQ, filter, setFilter }) {
+function MyCourses({ courses, onCreate, onPreview, onEdit, onDelete, onCert, search, q, setQ, filter, setFilter }) {
   // q / filter live in the parent (Course) so the search results are still there after Preview / Edit / Exit
   useEffect(() => { if (search !== undefined) setQ(search || ""); }, [search]);   // header search drives this list
   const [tour, setTour] = useState(false);
@@ -629,6 +629,7 @@ function MyCourses({ courses, onCreate, onPreview, onEdit, onCert, search, q, se
                 <button className="btn btn-primary btn-sm" onClick={() => onEdit(c)}><Icon d={I.edit} size={12} /> Edit</button>
                 <button className="btn btn-ghost btn-sm" onClick={() => onPreview(c)}><Icon d={I.eye} size={12} /> Preview</button>
                 <button className="icon-btn"><Icon d={I.copy} /></button>
+                {c.backendId && <button className="btn btn-ghost btn-sm" onClick={() => onDelete(c)}>Delete</button>}
               </div>
             </div>
           </article>
@@ -1122,6 +1123,33 @@ export default function Course() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Create / Save as draft: udane server-la store aagum
+  const create = (c, openEditor) => {
+    setCourses((cs) => [c, ...cs]);
+    setCurrent(c);
+    setView(openEditor ? "editor" : "courses");
+    const { slides, brand } = loadCourse(c);
+    saveDraft(c, slides, brand)
+      .then(({ id }) => {
+        setCourses((cs) => cs.map((x) => (x.id === c.id ? { ...x, backendId: id } : x)));
+        setCurrent((x) => (x.id === c.id ? { ...x, backendId: id } : x));
+      })
+      .catch((e) => window.alert(`Saved in this browser only. Server save failed: ${e.message}`));
+  };
+
+  const remove = async (c) => {
+    if (!window.confirm(`Delete "${c.title}"? This cannot be undone.`)) return;
+    try {
+      await deleteCourse(c.backendId);
+    } catch (e) {
+      window.alert(`Not deleted: ${e.message}`);
+      return;
+    }
+    setCourses((cs) => cs.filter((x) => x.id !== c.id));
+    localStorage.removeItem(`lernevo.edit.${c.id}`);
+    if (localStorage.getItem("last_published_course_id") === c.backendId) localStorage.removeItem("last_published_course_id");
+  };
+
   if (view === "courses")
     return (
       <div className="course-area">
@@ -1132,6 +1160,7 @@ export default function Course() {
             onCreate={() => setView("create")}
             onPreview={(c) => { setCurrent(c); setStartSlide(null); setView("landing"); }}
             onEdit={(c) => { setCurrent(c); setView("editor"); }}
+            onDelete={remove}
             onCert={(c) => { setCurrent(c || courses[0]); setView("certificate"); }}
           />
         </main>
@@ -1173,7 +1202,7 @@ export default function Course() {
         <main className="content">
           <CreateCourse
             onCancel={() => setView("courses")}
-            onSave={(c, openEditor) => { setCourses([c, ...courses]); setCurrent(c); setView(openEditor ? "editor" : "courses"); }}
+            onSave={create}
           />
         </main>
       </div>
@@ -1206,7 +1235,7 @@ export default function Course() {
       {view === "create" && (
         <CreateCourse
           onCancel={() => setView("courses")}
-          onSave={(c, openEditor) => { setCourses([c, ...courses]); setCurrent(c); setView(openEditor ? "editor" : "courses"); }}
+          onSave={create}
         />
       )}
       {/* landing + player now live inside Preview.js */}

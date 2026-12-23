@@ -34,7 +34,7 @@ export default function JobCode({ organizationFilter = "", embedded = false } = 
   const [form, setForm] = useState(EMPTY_FORM);
 
   useEffect(() => {
-    Promise.all([api.get("/job-codes/"), api.get("/user-accounts/options/")])
+    Promise.all([api.get("/job-codes/"), api.get("/user-accounts/options/").catch(() => ({ data: { organizations: [] } }))])
       .then(([list, options]) => {
         setJobCodes(list.data);
         setOrgList(options.data.organizations.map((item) => item.name));

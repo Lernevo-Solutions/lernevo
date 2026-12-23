@@ -233,6 +233,7 @@ export const ACCESS_CATALOG = {
           it("approve", "Approve requests", "Approve a pending request", "medium", { requires: ["view", "view.team"] }),
           it("reject", "Reject requests", "Reject a request with a reason", "medium", { requires: ["view", "view.team"] }),
           it("remarks", "Add approver comments", "Leave a comment on a decision", "low", { requires: ["approve"] }),
+          it("limit", "Change monthly limit", "Set permission hours per employee", "high", { requires: ["view"] }),
         ],
       },
       {
@@ -337,6 +338,46 @@ export const ACCESS_CATALOG = {
       edit: ["create", "update", "tasks.manage", "setup.manage", "joining_plan.manage"],
       delete: ["delete"],
     },
+  },
+
+  "Job Portal": {
+    permissionModule: "job_portal",
+    groups: [
+      {
+        id: "job_portal", label: "Job Portal", tone: "edit",
+        items: [
+          it("view", "View job portal", "Vacancy list", "low"),
+          it("create", "Create job postings", "Add a new vacancy", "medium", { requires: ["view"] }),
+          it("update", "Update job postings", "Edit vacancy details and options", "medium", { requires: ["view"] }),
+          it("delete", "Delete job postings", "Remove a vacancy", "high", { requires: ["view"] }),
+          it("publish", "Publish job postings", "Open or close a vacancy", "medium", { requires: ["view"] }),
+          it("applicants.update", "Update applicant status", "Add, edit and remove applicants", "medium", { requires: ["view"] }),
+          it("export", "Export applicants", "Download as CSV", "medium", { requires: ["view"] }),
+        ],
+      },
+    ],
+    presets: { Viewer: ["view"], "Full Access": "ALL" },
+    legacy: { view: ["view"], edit: ["create", "update", "publish", "applicants.update", "export"], delete: ["delete"] },
+  },
+
+  Offboarding: {
+    permissionModule: "offboarding",
+    groups: [
+      {
+        id: "offboarding", label: "Offboarding", tone: "edit",
+        items: [
+          it("view", "View offboarding", "Exit records and progress", "low"),
+          it("create", "Create offboarding records", "Start an exit", "medium", { requires: ["view"] }),
+          it("update", "Update offboarding records", "Details, checklist and letters", "medium", { requires: ["view"] }),
+          it("delete", "Delete offboarding records", "Remove a record", "high", { requires: ["view"] }),
+          it("relieve", "Mark employees as relieved", "Close an exit", "high", { requires: ["view"] }),
+          it("reopen", "Reopen offboarding", "Undo relieving", "high", { requires: ["view"] }),
+          it("settlement.update", "Update final settlements", "Amount and status", "high", { requires: ["view"] }),
+        ],
+      },
+    ],
+    presets: { Viewer: ["view"], "Full Access": "ALL" },
+    legacy: { view: ["view"], edit: ["create", "update", "relieve", "reopen", "settlement.update"], delete: ["delete"] },
   },
 
   /* ======================= ORGANIZATION & PEOPLE ======================= */

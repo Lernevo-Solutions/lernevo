@@ -3,7 +3,6 @@ import {
   UserPlus, Search, Eye, Pencil, Trash2, X, Copy, Check, RefreshCw,
   EyeOff, ShieldAlert, ChevronLeft, ChevronRight, Plus,
 } from "lucide-react";
-import { usePermissionSystem } from "./permissionSystem";
 import api from "../api";
 import "./Usercreation.css";
 
@@ -91,7 +90,8 @@ const initialsOf = (name) =>
   name.split(" ").filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
 export default function UserCreation({ organizationFilter = "" } = {}) {
-  const { hasPermission } = usePermissionSystem();
+  const [access, setAccess] = useState([]);
+  const hasPermission = (key) => access.includes(key); // server sonnadhu mattum
   const [users, setUsers] = useState([]);
   const [organizations, setOrganizations] = useState([]);
   const [roles, setRoles] = useState([]);
@@ -115,17 +115,20 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
   const [renameMode, setRenameMode] = useState(false);
 
   useEffect(() => {
-    if (!canViewUsers) return;
-    Promise.all([api.get("/user-accounts/"), api.get("/user-accounts/options/")])
-      .then(([list, options]) => {
-        setUsers(list.data);
-        setOrganizations(options.data.organizations);
-        setRoles(options.data.roles);
-        setLoadError("");
-      })
-      .catch((err) => setLoadError(errorText(err)))
-      .finally(() => setLoading(false));
-  }, [canViewUsers]);
+    (async () => {
+      try {
+        const { data } = await api.get("/user-accounts/options/");
+        setAccess(data.access);
+        setOrganizations(data.organizations);
+        setRoles(data.roles);
+        if (data.access.includes("users.view")) setUsers((await api.get("/user-accounts/")).data);
+      } catch (err) {
+        if (err.response?.status !== 403) setLoadError(errorText(err));
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
 
   const setLabel = (key, value) => {
     const v = value.trim() || DEFAULT_LABELS[key]; // empty -> back to the default name
@@ -161,7 +164,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
   const closeModal = () => { setModal(null); setForm(EMPTY_FORM); setErrors({}); setShowPwd(false); setCopied(false); setApiError(""); setSending(false); setRenameMode(false); };
   const openAdd = () => {
     if (!hasPermission("users.create")) return;
-    setForm({ ...EMPTY_FORM, organization: organizationFilter, password: generatePassword() });
+    setForm({ ...EMPTY_FORM, organization: organizationFilter || (organizations.length === 1 ? organizations[0].name : ""), password: generatePassword() });
     setErrors({}); setShowPwd(true); setModal({ mode: "add" });
   };
   const openEdit = (user) => {
@@ -289,11 +292,15 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
     // Sidebar + Topbar come from <AdminLayout> (see the route in App.js), same as Timesheet / Payslip pages
     <>
       <main className="uc-page">
-          {!canViewUsers ? (
+          {loading ? (
+            <div className="uc-denied">Loading...</div>
+          ) : loadError && !canViewUsers ? (
+            <div className="uc-api-error">{loadError}</div>
+          ) : !canViewUsers ? (
             <div className="uc-denied">
               <ShieldAlert size={34} />
               <h2>Access restricted</h2>
-              <p>Only a Super Admin or an Admin can create users. Please contact your administrator.</p>
+              <p>You don’t have permission to view users. Please contact your administrator.</p>
             </div>
           ) : (
             <>

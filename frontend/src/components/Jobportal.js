@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./Jobportal.css";
 import api from "../api";
+import { useHasPermission } from "./permissionSystem";
 
 /* =====================================================================
    SAMPLE DATA  (backend API vandha idha replace pannunga)
@@ -601,7 +602,7 @@ function DepartmentManager({ departments, jobs, onAdd, onRename, onDelete, onClo
 /* =====================================================================
    APPLICANTS
    ===================================================================== */
-function Applicants({ job, applicants, onStatus, onAdd, onEdit, onDelete, onClose }) {
+function Applicants({ job, applicants, canEdit, canExport, onStatus, onAdd, onEdit, onDelete, onClose }) {
   const [tab, setTab] = useState("All");
   const [q, setQ] = useState("");
   const empCount = applicants.filter((a) => a.isEmployee).length;
@@ -632,8 +633,8 @@ function Applicants({ job, applicants, onStatus, onAdd, onEdit, onDelete, onClos
         </div>
         <div className="jp-applicants-tools">
           <input className="jp-search jp-search--sm" placeholder="Search name, email or emp ID" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button className="jp-btn jp-btn--ghost" onClick={() => exportCsv(job, shown)} disabled={!shown.length}>Export CSV</button>
-          <button className="jp-btn jp-btn--primary" onClick={onAdd}>+ Add applicant</button>
+          {canExport && <button className="jp-btn jp-btn--ghost" onClick={() => exportCsv(job, shown)} disabled={!shown.length}>Export CSV</button>}
+          {canEdit && <button className="jp-btn jp-btn--primary" onClick={onAdd}>+ Add applicant</button>}
         </div>
       </div>
 
@@ -679,15 +680,15 @@ function Applicants({ job, applicants, onStatus, onAdd, onEdit, onDelete, onClos
                   <td><strong>{fmtMoney(a.expectedPay, job.currency)}</strong></td>
                   <td>{fmtDate(a.appliedOn)}</td>
                   <td>
-                    <select className={`jp-status jp-status--${a.status.toLowerCase()}`} value={a.status} onChange={(e) => onStatus(a.id, e.target.value)}>
+                    <select className={`jp-status jp-status--${a.status.toLowerCase()}`} value={a.status} disabled={!canEdit} onChange={(e) => onStatus(a.id, e.target.value)}>
                       {STATUSES.map((s) => <option key={s}>{s}</option>)}
                     </select>
                   </td>
                   <td>
-                    <div className="jp-rowactions">
+                    {canEdit && <div className="jp-rowactions">
                       <button className="jp-btn jp-btn--ghost jp-btn--xs" onClick={() => onEdit(a)}>Edit</button>
                       <button className="jp-btn jp-btn--danger jp-btn--xs" onClick={() => onDelete(a)}>Delete</button>
-                    </div>
+                    </div>}
                   </td>
                 </tr>
               ))}
@@ -716,6 +717,12 @@ export default function JobPortal() {
   const [sub, setSub] = useState(null);     // { type, app } - applicants popup mele varra chinna popup
   const [toast, setToast] = useState("");
   const [openId, setOpenId] = useState(null);
+  const canCreate = useHasPermission("job_portal.create");
+  const canUpdate = useHasPermission("job_portal.update");
+  const canDelete = useHasPermission("job_portal.delete");
+  const canPublish = useHasPermission("job_portal.publish");
+  const canApplicants = useHasPermission("job_portal.applicants.update");
+  const canExport = useHasPermission("job_portal.export");
 
   const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 6000); };
   const appsOf = (id) => applicants.filter((a) => a.jobId === id);
@@ -767,9 +774,13 @@ export default function JobPortal() {
   }, [jobs, applicants, query, status, dept, sort]);
 
   /* ---- vacancy actions ---- */
-  const patchJob = (id, patch) => act("job_save", { ...patch, id });
+  const patchJob = (id, patch) => {
+    const allowed = Object.keys(patch).every((k) => (k === "status" ? canPublish : canUpdate));
+    if (!allowed) { notify("You do not have access to do this."); return Promise.resolve(false); }
+    return act("job_save", { ...patch, id });
+  };
   const saveJob = async (data) => {
-    if (await act("job_save", data)) { setModal(null); notify(data.id ? "Vacancy updated" : data.status === "Draft" ? "Saved as draft" : "Vacancy created"); }
+    if (await act("job_save", data)) { setModal(null); notify(data.id ? "Vacancy updated" : data.status === "Draft" || !canPublish ? "Saved as draft" : "Vacancy created"); }
   };
   const duplicateJob = async (job) => {
     const { id, code, postedOn, ...copy } = job;
@@ -815,9 +826,11 @@ export default function JobPortal() {
         </div>
         <div className="jp-hero__side">
           <div className="jp-hero__btns">
-            <button className="jp-btn jp-btn--cta" onClick={() => setModal({ type: "form", job: emptyJob })}>
-              <span className="jp-plus">+</span> Create vacancy
-            </button>
+            {canCreate && (
+              <button className="jp-btn jp-btn--cta" onClick={() => setModal({ type: "form", job: emptyJob })}>
+                <span className="jp-plus">+</span> Create vacancy
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -876,7 +889,7 @@ export default function JobPortal() {
           <div className="jp-emptybox">
             <h3>No vacancies found</h3>
             <p>Change the filters or create a new vacancy.</p>
-            <button className="jp-btn jp-btn--primary" onClick={() => setModal({ type: "form", job: emptyJob })}>Create vacancy</button>
+            {canCreate && <button className="jp-btn jp-btn--primary" onClick={() => setModal({ type: "form", job: emptyJob })}>Create vacancy</button>}
           </div>
         )}
 
@@ -968,7 +981,7 @@ export default function JobPortal() {
               </div>
 
               <aside className="jp-card__side">
-                <button className="jp-applied" onClick={() => setModal({ type: "applicants", job })}>
+                <button className="jp-applied" onClick={() => setModal({ type: "applicants", job })} disabled={!canApplicants && !canExport}>
                   <div className="jp-applied__top">
                     <strong>{apps.length}</strong>
                     <span>{apps.length === 1 ? "application" : "applications"}</span>
@@ -987,12 +1000,14 @@ export default function JobPortal() {
                 </button>
 
                 <div className="jp-card__actions">
-                  <button className="jp-btn jp-btn--ghost" onClick={() => setModal({ type: "form", job })}>Edit</button>
-                  <button className="jp-btn jp-btn--ghost" onClick={() => duplicateJob(job)}>Duplicate</button>
-                  <button className="jp-btn jp-btn--ghost" onClick={() => toggleStatus(job)}>
-                    {job.status === "Open" ? "Close" : "Reopen"}
-                  </button>
-                  <button className="jp-btn jp-btn--danger" onClick={() => setModal({ type: "delete", job })}>Delete</button>
+                  {canUpdate && <button className="jp-btn jp-btn--ghost" onClick={() => setModal({ type: "form", job })}>Edit</button>}
+                  {canCreate && <button className="jp-btn jp-btn--ghost" onClick={() => duplicateJob(job)}>Duplicate</button>}
+                  {canPublish && (
+                    <button className="jp-btn jp-btn--ghost" onClick={() => toggleStatus(job)}>
+                      {job.status === "Open" ? "Close" : "Reopen"}
+                    </button>
+                  )}
+                  {canDelete && <button className="jp-btn jp-btn--danger" onClick={() => setModal({ type: "delete", job })}>Delete</button>}
                 </div>
               </aside>
             </article>
@@ -1008,7 +1023,7 @@ export default function JobPortal() {
       )}
       {modal?.type === "applicants" && (
         <Applicants
-          job={liveJob(modal)} applicants={appsOf(modal.job.id)} onStatus={changeStatus}
+          job={liveJob(modal)} applicants={appsOf(modal.job.id)} onStatus={changeStatus} canEdit={canApplicants} canExport={canExport}
           onAdd={() => setSub({ type: "appForm", app: emptyApplicant })}
           onEdit={(a) => setSub({ type: "appForm", app: a })}
           onDelete={(a) => setSub({ type: "delApp", app: a })}

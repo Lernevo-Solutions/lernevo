@@ -53,15 +53,20 @@ export default function Payslip() {
   const toast = notice && <div className="pay-toast" role="status">{notice}</div>;
   if (!data) return <div className="pay-admin-layout"><main className="pay-admin-main"><p>Loading payslips…</p></main>{toast}</div>;
 
-  if (!data.isHr) return <div className="pay-admin-layout"><main className="pay-admin-main">
-    <header className="pay-admin-heading"><div><p>Your payslips</p></div></header>
-    <div className="pay-team-table-wrap"><table className="pay-team-table"><thead><tr><th>Pay period</th><th>Payslip no.</th><th>Net pay</th><th /></tr></thead><tbody>
+  const mySlips = <div className="pay-team-table-wrap"><table className="pay-team-table"><thead><tr><th>Pay period</th><th>Payslip no.</th><th>Net pay</th><th /></tr></thead><tbody>
       {data.mySlips.map((s) => <tr key={s.slipId}><td>{monthLabel(s.month)}</td><td>{s.number}</td><td><strong>{money(s.net)}</strong></td><td><button className="pay-btn pay-btn-quiet" onClick={() => downloadSlip(s, notify)}><Download size={15} />PDF</button></td></tr>)}
       {!data.mySlips.length && <tr><td colSpan="4" className="pay-team-empty">No payslips generated yet.</td></tr>}
-    </tbody></table></div>
+    </tbody></table></div>;
+
+  if (!data.isHr) return <div className="pay-admin-layout"><main className="pay-admin-main">
+    <header className="pay-admin-heading"><div><p>Your payslips</p></div></header>
+    {mySlips}
   </main>{toast}</div>;
 
-  const { employees, teams, templates } = data;
+  const { teams, templates, can, myId } = data;
+  // Permission-granted staff cannot work on their own payslip; only HR can.
+  const isOwnRowHidden = !["edit", "approve", "generate", "email", "manage"].every((k) => can[k]);
+  const employees = isOwnRowHidden ? data.employees.filter((e) => e.userId !== myId) : data.employees;
   const generated = employees.filter((e) => e.status === "Generated");
   const groups = [...teams, { id: "", name: "Unassigned", typeId: "" }]
     .map((t) => ({ ...t, members: employees.filter((e) => e.teamId === t.id) }))
@@ -83,11 +88,11 @@ export default function Payslip() {
 
   return <div className="pay-admin-layout"><main className="pay-admin-main">
     <header className="pay-admin-heading"><div><p>Review, generate and send employee payslips.</p></div>{!showTypes && <div className="pay-header-actions">
-      <button className="pay-btn pay-types-entry" onClick={() => setShowTypes(true)}><Layers size={16} />Payslip Types</button>
-      <button className="pay-btn pay-btn-quiet" onClick={() => setDialog({ type: "team" })}><Plus size={16} />Add Team</button>
+      {can.manage && <button className="pay-btn pay-types-entry" onClick={() => setShowTypes(true)}><Layers size={16} />Payslip Types</button>}
+      {can.manage && <button className="pay-btn pay-btn-quiet" onClick={() => setDialog({ type: "team" })}><Plus size={16} />Add Team</button>}
       <button className="pay-btn pay-btn-quiet" onClick={() => exportData("excel")}><FileSpreadsheet size={16} />Excel</button>
       <button className="pay-btn pay-btn-quiet" onClick={() => exportData("pdf")}><FileText size={16} />PDF</button>
-      <button className="pay-btn pay-btn-primary" onClick={() => openEmail(generated)}><Mail size={16} />Send Email</button>
+      {can.email && <button className="pay-btn pay-btn-primary" onClick={() => openEmail(generated)}><Mail size={16} />Send Email</button>}
     </div>}</header>
 
     {showTypes ? <PayslipTypes templates={templates} month={month} onBack={() => setShowTypes(false)} onSave={(t) => post("save_template", { id: t.id, earnings: t.earnings, deductions: t.deductions }, `${t.title} saved.`)} /> : <>
@@ -106,7 +111,7 @@ export default function Payslip() {
             <div className="pay-team-row">
               <button className="pay-team-toggle" aria-label={`Toggle ${team.name}`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : team.id)}><ChevronDown className="pay-team-chevron" size={17} /></button>
               <span className="pay-team-icon"><Users size={19} /></span>
-              <span className="pay-team-title-actions"><strong className="pay-team-name">{team.name}</strong>{team.id && <><button className="pay-row-action" aria-label={`Edit ${team.name}`} onClick={() => setDialog({ type: "team", team })}><Pencil size={13} /></button><button className="pay-row-action danger" aria-label={`Delete ${team.name}`} onClick={() => window.confirm(`Delete ${team.name}?`) && post("delete_team", { id: team.id }, "Team deleted.")}><Trash2 size={13} /></button></>}</span>
+              <span className="pay-team-title-actions"><strong className="pay-team-name">{team.name}</strong>{team.id && can.manage && <><button className="pay-row-action" aria-label={`Edit ${team.name}`} onClick={() => setDialog({ type: "team", team })}><Pencil size={13} /></button><button className="pay-row-action danger" aria-label={`Delete ${team.name}`} onClick={() => window.confirm(`Delete ${team.name}?`) && post("delete_team", { id: team.id }, "Team deleted.")}><Trash2 size={13} /></button></>}</span>
               <span className="pay-team-count">{team.members.length} employees</span>
               <span className="pay-team-type-badge">{templates.find((t) => t.id === team.typeId)?.title || "Not Assigned"}</span>
               <span className="pay-team-departments">{[...new Set(team.members.map((e) => e.department).filter(Boolean))].map((d) => <i key={d}>{d}</i>)}</span>
@@ -115,13 +120,13 @@ export default function Payslip() {
               <span className="pay-team-pay"><b>{money(team.members.reduce((s, e) => s + e.net, 0))}</b><small>Total net pay</small></span>
             </div>
             {isOpen && <div className="pay-team-content">
-              <div className="pay-team-filters"><button className="pay-btn pay-btn-primary" disabled={busy || !ready.length} onClick={() => post("generate", { userIds: ids(ready) }, `${ready.length} payslip(s) generated.`)}>Generate approved ({ready.length})</button><button className="pay-btn pay-btn-quiet" disabled={!done.length} onClick={() => openEmail(done)}><Mail size={15} />Email ({done.length})</button></div>
+              <div className="pay-team-filters">{can.generate && <button className="pay-btn pay-btn-primary" disabled={busy || !ready.length} onClick={() => post("generate", { userIds: ids(ready) }, `${ready.length} payslip(s) generated.`)}>Generate approved ({ready.length})</button>}{can.email && <button className="pay-btn pay-btn-quiet" disabled={!done.length} onClick={() => openEmail(done)}><Mail size={15} />Email ({done.length})</button>}</div>
               <div className="pay-team-table-wrap"><table className="pay-team-table"><thead><tr><th>Employee</th><th>Payslip type</th><th>Department</th><th>Net pay</th><th>Approval</th><th>Status</th><th>Email</th><th>Actions</th></tr></thead><tbody>
                 {team.members.map((e) => <tr key={e.userId}>
                   <td><span className="pay-team-person"><strong>{e.name}</strong><button aria-label={`Open ${e.name} payslip`} onClick={() => setDialog({ type: "slip", userId: e.userId })}><Plus size={14} /></button></span></td>
                   <td>{e.type || "Not Assigned"}<small>{e.typeSource}</small></td><td>{e.department || "—"}</td><td><strong>{money(e.net)}</strong></td><td>{e.approval}</td>
                   <td><span className={`pay-status ${e.status === "Generated" ? "is-generated" : "is-pending"}`}>{e.status}</span></td><td>{e.emailStatus}</td>
-                  <td><span className="pay-row-actions"><button className="pay-row-action" aria-label={`Edit ${e.name}`} onClick={() => setDialog({ type: "employee", userId: e.userId })}><Pencil size={13} /></button>{e.status === "Generated" && <button className="pay-row-action" aria-label={`Download ${e.name} payslip`} onClick={() => downloadSlip(e, notify)}><Download size={13} /></button>}</span></td>
+                  <td><span className="pay-row-actions">{can.manage && <button className="pay-row-action" aria-label={`Edit ${e.name}`} onClick={() => setDialog({ type: "employee", userId: e.userId })}><Pencil size={13} /></button>}{e.status === "Generated" && <button className="pay-row-action" aria-label={`Download ${e.name} payslip`} onClick={() => downloadSlip(e, notify)}><Download size={13} /></button>}</span></td>
                 </tr>)}
                 {!team.members.length && <tr><td colSpan="8" className="pay-team-empty">No employees. Use an employee’s edit button to move them here.</td></tr>}
               </tbody></table></div>
@@ -129,11 +134,12 @@ export default function Payslip() {
           </article>;
         })}</div>
       </section>
+      {isOwnRowHidden && <section className="pay-team-section"><h2>Your payslips</h2>{mySlips}</section>}
     </>}
   </main>
 
     {dialog?.type === "slip" && person && <Modal wide title={`${person.name} · ${monthLabel(month)}`} close={() => setDialog(null)}>
-      <SlipEditor key={`${person.userId}-${month}-${person.updatedAt}-${person.typeId}-${person.status}`} person={person} company={data.company} busy={busy} post={post} notify={notify} onEmail={() => openEmail([person])} />
+      <SlipEditor can={can} key={`${person.userId}-${month}-${person.updatedAt}-${person.typeId}-${person.status}`} person={person} company={data.company} busy={busy} post={post} notify={notify} onEmail={() => openEmail([person])} />
     </Modal>}
     {dialog?.type === "team" && <Modal title={dialog.team ? "Edit Team" : "Add Team"} close={() => setDialog(null)}>
       <SimpleForm busy={busy} onSubmit={async (v) => (await post("save_team", { id: dialog.team?.id, ...v }, "Team saved.")) && setDialog(null)} initial={{ name: dialog.team?.name || "", typeId: dialog.team?.typeId || "" }} fields={[["name", "Team name"], ["typeId", "Payslip type", [["", "Not Assigned"], ...templates.map((t) => [t.id, t.title])]]]} />
@@ -170,12 +176,13 @@ function SimpleForm({ initial, fields, onSubmit, busy }) {
   </form>;
 }
 
-function SlipEditor({ person, company, busy, post, notify, onEmail }) {
+function SlipEditor({ can, person, company, busy, post, notify, onEmail }) {
   const [earnings, setEarnings] = useState(person.earnings);
   const [deductions, setDeductions] = useState(person.deductions);
   const [dirty, setDirty] = useState(false);
   const [remark, setRemark] = useState("");
   const locked = person.status === "Generated";
+  const readOnly = locked || !can.edit;
   const value = (item) => Math.round(evaluate(item, earnings) * 100) / 100;
   const sum = (list) => list.reduce((s, item) => s + value(item), 0);
   const userIds = [person.userId];
@@ -183,15 +190,15 @@ function SlipEditor({ person, company, busy, post, notify, onEmail }) {
 
   const section = (title, list, setList) => {
     const change = (id, patch) => { setList(list.map((x) => x.id === id ? { ...x, ...patch } : x)); setDirty(true); };
-    const input = (item, key, label) => <label><span>{label}</span><input type="number" min="0" step="0.01" disabled={locked} value={item[key] || ""} placeholder="0" onChange={(e) => change(item.id, { [key]: e.target.value })} /></label>;
+    const input = (item, key, label) => <label><span>{label}</span><input type="number" min="0" step="0.01" disabled={readOnly} value={item[key] || ""} placeholder="0" onChange={(e) => change(item.id, { [key]: e.target.value })} /></label>;
     return <section className="pay-detail-panel"><h3>{title}</h3>
       {list.map((item) => <div className="pay-detail-amount-row is-editing" key={item.id}>
-        <label><span>Component</span><input disabled={locked} value={item.name} onChange={(e) => change(item.id, { name: e.target.value })} /></label>
+        <label><span>Component</span><input disabled={readOnly} value={item.name} onChange={(e) => change(item.id, { name: e.target.value })} /></label>
         {item.type === "quantity" ? <>{input(item, "quantity", "Quantity")}{input(item, "rate", "Rate (₹)")}</> : item.type === "percent" ? <>{input(item, "percent", "Percent (%)")}{!earnings.some((x) => x.id === item.baseId) && input(item, "baseValue", "Base (₹)")}</> : input(item, "amount", "Amount (₹)")}
         <strong>{money(value(item))}</strong>
-        {!locked && <button className="pay-row-action danger" aria-label={`Delete ${item.name}`} onClick={() => { setList(list.filter((x) => x.id !== item.id)); setDirty(true); }}><Trash2 size={12} /></button>}
+        {!readOnly && <button className="pay-row-action danger" aria-label={`Delete ${item.name}`} onClick={() => { setList(list.filter((x) => x.id !== item.id)); setDirty(true); }}><Trash2 size={12} /></button>}
       </div>)}
-      {!locked && <button className="pay-btn pay-btn-quiet pay-small-add" onClick={() => { setList([...list, { id: `c-${Date.now()}`, name: "New component", type: "fixed", amount: 0 }]); setDirty(true); }}><Plus size={13} />Add</button>}
+      {!readOnly && <button className="pay-btn pay-btn-quiet pay-small-add" onClick={() => { setList([...list, { id: `c-${Date.now()}`, name: "New component", type: "fixed", amount: 0 }]); setDirty(true); }}><Plus size={13} />Add</button>}
       <div className="pay-detail-total"><strong>Total {title}</strong><b>{money(sum(list))}</b></div>
     </section>;
   };
@@ -204,17 +211,17 @@ function SlipEditor({ person, company, busy, post, notify, onEmail }) {
     <div className="pay-detail-columns">{section("Earnings", earnings, setEarnings)}{section("Deductions", deductions, setDeductions)}</div>
     <div className="pay-detail-net"><span>Net Pay</span><strong>{money(sum(earnings) - sum(deductions))}</strong></div>
     <section className="pay-remarks-panel"><div className="pay-remarks-heading"><h3>Remarks</h3></div>
-      {person.remarks.map((r) => <article className="pay-remark-item" key={r.id}><div><strong>{r.comment}</strong><small>{r.author} · {when(r.date)}</small></div><button className="pay-row-action danger" aria-label="Delete remark" onClick={() => post("delete_remark", { id: r.id })}><Trash2 size={13} /></button></article>)}
-      <textarea maxLength={1000} value={remark} placeholder="Write a remark…" aria-label="Remark" onChange={(e) => setRemark(e.target.value)} />
-      <button className="pay-btn pay-btn-quiet" disabled={busy || !remark.trim() || dirty} onClick={() => post("add_remark", { userIds, comment: remark }, "Remark saved.")}>Add remark</button>
+      {person.remarks.map((r) => <article className="pay-remark-item" key={r.id}><div><strong>{r.comment}</strong><small>{r.author} · {when(r.date)}</small></div>{can.edit && <button className="pay-row-action danger" aria-label="Delete remark" onClick={() => post("delete_remark", { id: r.id })}><Trash2 size={13} /></button>}</article>)}
+      {can.edit && <><textarea maxLength={1000} value={remark} placeholder="Write a remark…" aria-label="Remark" onChange={(e) => setRemark(e.target.value)} />
+      <button className="pay-btn pay-btn-quiet" disabled={busy || !remark.trim() || dirty} onClick={() => post("add_remark", { userIds, comment: remark }, "Remark saved.")}>Add remark</button></>}
     </section>
     {person.slipId && <p className="pay-detail-note">Updated: {when(person.updatedAt)} · Approved: {when(person.approvedAt)}</p>}
     <footer className="pay-employee-modal-footer">
-      {locked ? <><button className="pay-btn pay-btn-quiet" disabled={busy} onClick={() => window.confirm("Reopen this payslip? It must be approved and generated again.") && post("reopen", { userIds }, "Payslip reopened.")}>Reopen</button>
-        <div><button className="pay-btn pay-btn-quiet" onClick={() => downloadSlip(person, notify)}><Download size={15} />Download PDF</button><button className="pay-btn pay-btn-primary" onClick={onEmail}><Mail size={15} />Send Email</button></div></>
-        : <><button className="pay-btn pay-btn-quiet" disabled={busy || !dirty} onClick={() => post("save_slip", { userIds, earnings, deductions }, "Salary saved.")}>Save</button>
-          <div><button className="pay-btn pay-btn-quiet" disabled={busy || dirty || !person.typeId || person.approval === "Approved"} onClick={() => post("approve", { userIds }, "Approved.")}>Approve</button>
-            <button className="pay-btn pay-btn-primary" disabled={busy || dirty || person.approval !== "Approved"} onClick={() => post("generate", { userIds }, "Payslip generated.")}>Generate Payslip</button></div></>}
+      {locked ? <>{can.edit ? <button className="pay-btn pay-btn-quiet" disabled={busy} onClick={() => window.confirm("Reopen this payslip? It must be approved and generated again.") && post("reopen", { userIds }, "Payslip reopened.")}>Reopen</button> : <span />}
+        <div><button className="pay-btn pay-btn-quiet" onClick={() => downloadSlip(person, notify)}><Download size={15} />Download PDF</button>{can.email && <button className="pay-btn pay-btn-primary" onClick={onEmail}><Mail size={15} />Send Email</button>}</div></>
+        : <>{can.edit ? <button className="pay-btn pay-btn-quiet" disabled={busy || !dirty} onClick={() => post("save_slip", { userIds, earnings, deductions }, "Salary saved.")}>Save</button> : <span />}
+          <div>{can.approve && <button className="pay-btn pay-btn-quiet" disabled={busy || dirty || !person.typeId || person.approval === "Approved"} onClick={() => post("approve", { userIds }, "Approved.")}>Approve</button>}
+            {can.generate && <button className="pay-btn pay-btn-primary" disabled={busy || dirty || person.approval !== "Approved"} onClick={() => post("generate", { userIds }, "Payslip generated.")}>Generate Payslip</button>}</div></>}
     </footer>
   </div>;
 }

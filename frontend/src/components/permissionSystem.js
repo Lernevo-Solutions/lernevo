@@ -75,9 +75,9 @@ export const PERMISSION_SECTIONS = [
       definition("compliance_documents", "Compliance Documents", "hr-operations", [["view", "View compliance documents"], ["upload", "Upload documents"], ["update", "Update documents"], ["delete", "Delete documents"], ["approve", "Approve documents"], ["download", "Download documents"]], "/document"),
       definition("performance", "Performance Review", "hr-operations", [["view", "View performance reviews"], ["create", "Create reviews"], ["update", "Update reviews"], ["delete", "Delete reviews"], ["approve", "Approve reviews"], ["export", "Export reviews"]], "/performance"),
       definition("goals", "Goals Review", "hr-operations", [["view", "View goals"], ["create", "Create goals"], ["update", "Update goals"], ["delete", "Delete goals"], ["approve", "Approve goals"], ["export", "Export goals"]], "/goals"),
-      definition("job_portal", "Job Portal", "hr-operations", [["view", "View job portal"], ["create", "Create job postings"], ["update", "Update job postings"], ["delete", "Delete job postings"], ["publish", "Publish job postings"], ["applicants.update", "Update applicant status"], ["export", "Export applicants"]], "/jobportal"),
+      definition("job_portal", "Job Portal", "hr-operations", catalogActions("Job Portal"), "/jobportal"),
       definition("onboarding", "Onboarding", "hr-operations", catalogActions("Onboarding"), "/onboarding"),
-      definition("offboarding", "Offboarding", "hr-operations", [["view", "View offboarding"], ["create", "Create offboarding records"], ["update", "Update offboarding records"], ["delete", "Delete offboarding records"], ["relieve", "Mark employees as relieved"], ["reopen", "Reopen offboarding"], ["settlement.update", "Update final settlements"]], "/offboarding"),
+      definition("offboarding", "Offboarding", "hr-operations", catalogActions("Offboarding"), "/offboarding"),
       definition("hr_reports", "HR Reports", "hr-operations", [["view", "View HR reports"], ["export", "Export reports"], ["print", "Print reports"]], "/hrreport"),
       definition("settings", "Settings", "hr-operations", [["view", "View settings"], ["update", "Update settings"]], "/settings"),
     ],
@@ -86,7 +86,10 @@ export const PERMISSION_SECTIONS = [
 
 export const ALL_PERMISSION_MODULES = PERMISSION_SECTIONS.flatMap((section) => section.modules);
 const ALL_PERMISSION_KEYS = ALL_PERMISSION_MODULES.flatMap((module) => module.permissions.map(({ key }) => key));
+const HR_PAGE_KEYS = ALL_PERMISSION_KEYS.filter((key) => /^(job_portal|onboarding|offboarding)\./.test(key));
 const roleDefaults = {
+  admin: HR_PAGE_KEYS,
+  "hr-manager": HR_PAGE_KEYS,
   "super-admin": ALL_PERMISSION_KEYS,
   "organization-admin": ALL_PERMISSION_KEYS,
   "org-admin": ALL_PERMISSION_KEYS,
@@ -142,7 +145,7 @@ function saveIndividualAssignments(organization, targets, permissionKeys) {
   const next = readOrganizationPermissions(organization);
   const userOverrides = { ...(next[USER_OVERRIDES_KEY] || {}) };
   const selected = new Set(permissionKeys);
-  const assignableKeys = ALL_PERMISSION_KEYS.filter((key) => /^(organizations|users|user_assignments|job_codes|roles|scheduler|timesheets|my_timesheet|leave|payslips|compliance_documents)\./.test(key));
+  const assignableKeys = ALL_PERMISSION_KEYS.filter((key) => /^(organizations|users|user_assignments|job_codes|roles|scheduler|timesheets|my_timesheet|leave|payslips|compliance_documents|job_portal|onboarding|offboarding)\./.test(key));
   targets.forEach((person) => {
     const id = person.email ? `email:${String(person.email).trim().toLowerCase()}`
       : person.code ? `code:${String(person.code).trim().toLowerCase()}`
@@ -221,7 +224,14 @@ export function PermissionsProvider({ children }) {
     window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
   }, []);
   const hasPermission = useCallback((permissionKey) => {
-    if (serverAccess?.managed && serverAccess.modules.includes(permissionKey.split(".")[0])) return serverAccess.permissions.includes(permissionKey);
+    // Login pannirukkanga, aana server access innum varala: edhaiyum allow panna koodadhu
+    if (!serverAccess && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) return false;
+    const [module] = permissionKey.split(".");
+    if (serverAccess?.managed && serverAccess.modules.includes(module)) {
+      // edhaavadhu oru access irundhaa view um undu (backend access.py maadhiri)
+      if (permissionKey === `${module}.view`) return serverAccess.permissions.some((key) => key.startsWith(`${module}.`));
+      return serverAccess.permissions.includes(permissionKey);
+    }
     const signedIn = readSignedInPermissionUserId();
     const individual = signedIn ? stored?.[USER_OVERRIDES_KEY]?.[roleId]?.[signedIn] : null;
     if (individual && Object.prototype.hasOwnProperty.call(individual, permissionKey)) return individual[permissionKey] === true;

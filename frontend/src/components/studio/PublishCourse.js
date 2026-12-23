@@ -45,7 +45,19 @@ async function asNewCopy(course) {
   return { sourceId: old.id, course: { ...course, id, title: `${base} ${letter(n)}`, baseTitle: base, sourceId: course.id } };
 }
 
+// draft-a server-la save pannum. ore order-la poga queue
+let queue = Promise.resolve();
+export function saveDraft(course, slides, brand) {
+  const run = queue.then(async () => {
+    const meta = { ...course, img: await toDataUrl(course.img) };
+    return call("/courses/", "post", { client_id: course.id, title: course.title, meta, content: { v: 2, slides, brand } }); // { id }
+  });
+  queue = run.catch(() => {});
+  return run;
+}
+
 export async function publishCourse(original, slides, brand) {
+  await queue; // pending draft save mudiyattum
   const { course, sourceId } = await asNewCopy(original);
   const meta = { ...course, img: await toDataUrl(course.img) };
   const { id } = await call("/courses/", "post", { client_id: course.id, source_id: sourceId, title: course.title, meta, content: { v: 2, slides, brand } });
@@ -73,6 +85,9 @@ export async function publishCourse(original, slides, brand) {
 
 // server-la save aana courses (status-oda)
 export const listCourses = () => call("/courses/");
+
+// oru published course-a mattum delete pannum
+export const deleteCourse = (id) => call(`/courses/${id}/`, "delete");
 
 // Launch: returns slides with real file URLs, ready for the player
 export async function launchCourse(id) {

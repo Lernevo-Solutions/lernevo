@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import "./Edit.css";
-import { publishCourse } from "./PublishCourse";
+import { publishCourse, saveDraft } from "./PublishCourse";
 import { Logo, BrandName, BrandEditor, LogoPanel, EditableBrand, useBrand } from "./Logo";   // editable logo (Logo.js + Logo.css)
 
 /* =========================================================
@@ -1416,6 +1416,22 @@ export default function Edit({ course, onBack, onPreview, onDuration, onPublishe
     return () => clearTimeout(t);
   }, [slides, brand, KEY]);
 
+  /* server draft save: 2s apram; editor close aanaalum pending save pogum */
+  const touched = useRef(false), pending = useRef(null);
+  useEffect(() => {
+    if (course.status === "Published") return undefined; // published course-a overwrite panna koodadhu
+    if (!touched.current && slides === init.slides && brand === init.brand && title === course.title) return undefined;
+    touched.current = true;
+    pending.current = () => {
+      pending.current = null;
+      saveDraft({ ...course, title }, slides, brand).catch((e) => flash(`Server save failed: ${e.message}`));
+    };
+    const t = setTimeout(() => pending.current && pending.current(), 2000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slides, brand, title]);
+  useEffect(() => () => { if (pending.current) pending.current(); }, []);
+
   /* save right now: Save button, Ctrl/Cmd+S, Back, Preview, and when the editor closes */
   const latest = useRef({ slides, brand });
   latest.current = { slides, brand };
@@ -1528,6 +1544,7 @@ export default function Edit({ course, onBack, onPreview, onDuration, onPublishe
   const publish = async () => {
     if (publishing.current) return;
     publishing.current = true;
+    pending.current = null;
     flash("Publishing…");
     try {
       const r = await publishCourse({ ...course, title }, slides, brand);
