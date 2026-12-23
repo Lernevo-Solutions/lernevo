@@ -409,4 +409,3 @@ def payslip(request, me, _manager):
                 act(me, d, year, month)
     return Response({"state": state(me, is_hr, year, month), "result": result})
 
-
