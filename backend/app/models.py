@@ -3361,3 +3361,75 @@ class IssuedCertificate(models.Model):
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
+        
+
+
+class PermissionDefinition(models.Model):
+    module_key = models.CharField(max_length=100, db_index=True)
+    module_label = models.CharField(max_length=150)
+    permission_key = models.CharField(max_length=200, unique=True)
+    label = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        db_table = "iam_permission_definitions"
+        ordering = ["module_key", "permission_key"]
+
+class RolePermission(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="iam_role_permissions")
+    role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="iam_permissions")
+    permission = models.ForeignKey(PermissionDefinition, on_delete=models.CASCADE, related_name="role_assignments")
+    is_granted = models.BooleanField(default=True)
+    class Meta:
+        db_table = "iam_role_permissions"
+        constraints = [models.UniqueConstraint(fields=["organization","role","permission"], name="uniq_iam_org_role_permission")]
+
+class UserPermissionOverride(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="iam_user_permissions")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="iam_permission_overrides")
+    permission = models.ForeignKey(PermissionDefinition, on_delete=models.CASCADE, related_name="user_overrides")
+    is_granted = models.BooleanField(default=True)
+    class Meta:
+        db_table = "iam_user_permission_overrides"
+        constraints = [models.UniqueConstraint(fields=["organization","user","permission"], name="uniq_iam_org_user_permission")]
+    def clean(self):
+        if self.user_id and self.organization_id and self.user.organization_id != self.organization_id:
+            raise ValidationError("User does not belong to this organization.")
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class AccessLog(models.Model):
+    """History: yaaroda access-ai, yaar, eppo, enna-lerndhu enna-va maathinaanga."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="access_logs")
+    changed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="access_changes"
+    )
+    old_permissions = models.JSONField(default=list, blank=True)
+    new_permissions = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user} - {self.created_at:%d-%m-%Y %H:%M}"
+class QuizAttempt(models.Model):
+    """One finished run of a published course. Marks are calculated on the server."""
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="attempts")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="quiz_attempts")
+    answers = models.JSONField(default=dict, blank=True)
+    correct_count = models.PositiveIntegerField(default=0)
+    question_count = models.PositiveIntegerField(default=0)
+    earned = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    score = models.DecimalField(max_digits=5, decimal_places=2, default=0)  # percentage
+    pass_mark = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    passed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]

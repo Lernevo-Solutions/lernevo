@@ -47,9 +47,11 @@ def extract_images(node, folder):
     return "asset:" + name
 
 
-def build_package(course, version):
-    rel = f"packages/{course.pk}/v{version}"
-    folder = Path(settings.MEDIA_ROOT) / rel
+def build_package(course):
+    """One folder + one zip per course. Every publish replaces them."""
+    rel = f"packages/{course.pk}"
+    final = Path(settings.MEDIA_ROOT) / rel
+    folder = Path(settings.MEDIA_ROOT) / f"{rel}.tmp"  # build here; old package stays if this fails
     shutil.rmtree(folder, ignore_errors=True)
     (folder / "assets").mkdir(parents=True)
 
@@ -59,12 +61,13 @@ def build_package(course, version):
     for a in course.assets.all():
         if a.slide_id not in slide_ids:
             continue
-        name = f"assets/{a.kind}-{a.pk}{Path(a.file.name).suffix.lower()}"
+        stamp = int(a.file.storage.get_modified_time(a.file.name).timestamp())  # new upload = new URL (no stale cache)
+        name = f"assets/{a.kind}-{a.pk}-{stamp}{Path(a.file.name).suffix.lower()}"
         with a.file.open("rb") as src, open(folder / name, "wb") as dst:
             shutil.copyfileobj(src, dst)  # byte-for-byte copy: quality same
         assets[f"{a.kind}:{a.slide_id}"] = name
 
-    manifest = {"courseId": str(course.pk), "version": version, "title": course.title, "assets": assets, **data}
+    manifest = {"courseId": str(course.pk), "title": course.title, "assets": assets, **data}
     (folder / "course.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
 
     zip_rel = f"{rel}.zip"
@@ -73,13 +76,21 @@ def build_package(course, version):
             if f.is_file():
                 method = zipfile.ZIP_DEFLATED if f.suffix == ".json" else zipfile.ZIP_STORED
                 z.write(f, f.relative_to(folder).as_posix(), compress_type=method)
+    shutil.rmtree(final, ignore_errors=True)  # also removes old v1, v2... folders
+    folder.rename(final)
     return rel, zip_rel
 
 
 class CourseSave(APIView):
-    """POST /courses/  -> create or update the draft"""
+    """GET /courses/ -> saved courses with status | POST -> create or update"""
     authentication_classes = [TokenAuthentication]  # api.js: Authorization: Token <key>
     permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = current_user(request, editor=True)
+        rows = Course.objects.filter(organization_id=user.organization_id, is_delete=False).order_by("-updated_at")
+        return Response([{"id": str(c.pk), "client_id": c.client_id, "title": c.title, "status": c.status,
+                          "meta": c.meta, "content": c.content} for c in rows])
 
     def post(self, request):
         user = current_user(request, editor=True)
@@ -87,6 +98,9 @@ class CourseSave(APIView):
         content = d.get("content")
         if not d.get("client_id") or not isinstance(content, dict) or not isinstance(content.get("slides"), list):
             raise ValidationError("client_id and content.slides are required.")
+        if Course.objects.filter(organization_id=user.organization_id, client_id=str(d["client_id"]),
+                                 status="Published").exists():
+            raise ValidationError(["This course is already published. Save your edit as a new copy."])
         course, created = Course.objects.update_or_create(
             organization_id=user.organization_id, client_id=str(d["client_id"]),
             defaults={"title": str(d.get("title") or "Untitled content")[:255],
@@ -95,6 +109,9 @@ class CourseSave(APIView):
         if created:
             course.created_by = user
             course.save(update_fields=["created_by"])
+            if d.get("source_id"):  # new copy: bring the old video/audio along
+                for a in get_course(user, d["source_id"]).assets.all():
+                    CourseAsset.objects.create(course=course, slide_id=a.slide_id, kind=a.kind, file=a.file.name)
         return Response({"id": str(course.pk)})
 
 
@@ -134,14 +151,13 @@ class Publish(APIView):
                     raise ValidationError(f"Slide {n}: video is not uploaded.")
                 if voice.get("mode") == "audio" and voice.get("has") and ("audio", str(s.get("id"))) not in have:
                     raise ValidationError(f"Slide {n}: audio is not uploaded.")
-            last = course.packages.first()
-            version = last.version + 1 if last else 1
-            folder, zip_rel = build_package(course, version)
-            CoursePackage.objects.create(course=course, version=version, folder=folder,
+            folder, zip_rel = build_package(course)
+            course.packages.all().delete()  # only one package row per course
+            CoursePackage.objects.create(course=course, version=1, folder=folder,  # model needs a number
                                          zip_file=zip_rel, published_by=user)
             course.status = "Published"
             course.save(update_fields=["status", "updated_at"])
-        return Response({"id": str(course.pk), "version": version})
+        return Response({"id": str(course.pk)})
 
 
 class Launch(APIView):
@@ -156,7 +172,7 @@ class Launch(APIView):
             raise ValidationError("This course is not published yet.")
         manifest = json.loads((Path(settings.MEDIA_ROOT) / pkg.folder / "course.json").read_text("utf-8"))
         base = request.build_absolute_uri(f"{settings.MEDIA_URL}{pkg.folder}/")
-        return Response({"version": pkg.version, "base_url": base, "manifest": manifest})
+        return Response({"base_url": base, "manifest": manifest})
 
 
 urlpatterns = [

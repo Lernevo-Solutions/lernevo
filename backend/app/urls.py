@@ -53,6 +53,8 @@ from .content import urlpatterns as content_urls
 from . import organization
 from . import user as user_api
 from . import jobcode as jobcode_api
+from . import permission
+from . import studio
 # ✅ ROUTER
 router = DefaultRouter()
 router.register(r'resumes', ResumeViewSet, basename='resume')
@@ -152,6 +154,20 @@ urlpatterns = [
     # Job Codes (app/jobcode.py)
     path("job-codes/", jobcode_api.JobCodeListCreateAPIView.as_view()),
     path("job-codes/<int:pk>/", jobcode_api.JobCodeDetailAPIView.as_view()),
+    path("permissions/catalog/", permission.sync_catalog),
+    path("permissions/people/", permission.permission_people),
+    path("permissions/grant/", permission.grant_permissions),
+    path("permissions/me/", permission.my_permissions),
+    path("permissions/roles/", permission.role_permissions),
+    path("permissions/history/", permission.access_history),
+
+    path("questions/", studio.Questions.as_view()),
+    path("questions/<int:pk>/", studio.QuestionItem.as_view()),
+    path("templates/", studio.Templates.as_view()),
+    path("templates/<int:pk>/", studio.TemplateItem.as_view()),
+    path("courses/<str:pk>/attempts/", studio.Attempts.as_view()),
+    path("courses/<str:pk>/certificate/", studio.CertificateDesign.as_view()),
+    path("certificates/", studio.MyCertificates.as_view()),
 
     # 🔥 IMPORTANT (ADD THIS LINE)
     path('', include(router.urls)),
