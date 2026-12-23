@@ -50,6 +50,9 @@ from . import Onboarding, Offboarding
 from . import Jobportal, GoalsReview
 from . import Document, Performance, Payslip, LeavePermission
 from .content import urlpatterns as content_urls
+from . import organization
+from . import user as user_api
+from . import jobcode as jobcode_api
 # ✅ ROUTER
 router = DefaultRouter()
 router.register(r'resumes', ResumeViewSet, basename='resume')
@@ -127,7 +130,10 @@ urlpatterns = [
     path("performance/", Performance.performance),
     path("payslip/", Payslip.payslip),
     path("leave-permission/", LeavePermission.leave_permission),
-
+   
+    path("organizations/", organization.organizations),
+    path("organizations/<int:pk>/", organization.organization_detail),
+    path("organizations/<int:pk>/employees/", organization.organization_employees),
     path("scheduler/plans/", scheduler.plans),
     path("scheduler/plans/<int:pk>/", scheduler.plan_detail),
     path("scheduler/plans/<int:pk>/ack/", scheduler.plan_ack),
@@ -135,6 +141,18 @@ urlpatterns = [
     path("scheduler/teams/<int:pk>/", scheduler.team_detail),
     path("scheduler/managers/", scheduler.managers),
     path("scheduler/managers/<int:pk>/", scheduler.manager_detail),
+    # User Creation + User Assignments (app/user.py)
+    path("user-accounts/options/", user_api.OptionsAPIView.as_view()),
+    path("user-accounts/", user_api.UserListCreateAPIView.as_view()),
+    path("user-accounts/<uuid:pk>/", user_api.UserDetailAPIView.as_view()),
+    path("user-assignments/", user_api.AssignmentListCreateAPIView.as_view()),
+    path("user-assignments/import/", user_api.AssignmentImportAPIView.as_view()),
+    path("user-assignments/<int:pk>/", user_api.AssignmentDetailAPIView.as_view()),
+
+    # Job Codes (app/jobcode.py)
+    path("job-codes/", jobcode_api.JobCodeListCreateAPIView.as_view()),
+    path("job-codes/<int:pk>/", jobcode_api.JobCodeDetailAPIView.as_view()),
+
     # 🔥 IMPORTANT (ADD THIS LINE)
     path('', include(router.urls)),
 ]
