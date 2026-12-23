@@ -2,7 +2,7 @@
 // User Assignments page: assign users to organizations / job codes with
 // start dates. Separate from the Users master list.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import {
   UserCog,
@@ -22,10 +22,21 @@ import {
 import "./UserAssignments.css";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
-import { useOrganizations, useAssignments } from "./Orgstore";
+import api from "../api";
 import RolesStart from "./RolesStart";
 import { usePermissionSystem } from "./permissionSystem";
 const PAGE_SIZE = 10;
+const EMPTY_OPTIONS = { users: [], jobCodes: [], statuses: [] };
+
+const errorText = (err) =>
+  err.response?.data?.error || err.response?.data?.detail || "Could not reach the server. Please try again.";
+
+// Excel date cells come as serial numbers
+function excelDate(value) {
+  if (typeof value !== "number") return String(value || "").trim();
+  const d = XLSX.SSF.parse_date_code(value);
+  return `${d.y}-${String(d.m).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
+}
 
 /* ============================== EXCEL HELPERS ============================== */
 
@@ -73,8 +84,6 @@ function initials(name) {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-/* ============================== SEED DATA ============================== */
-
 /* ============================== SMALL BITS ============================== */
 
 function StatusBadge({ status }) {
@@ -118,20 +127,33 @@ function Footer({ countLabel, page, totalPages, onPrev, onNext }) {
 
 /* ============================== ASSIGN MODAL ============================== */
 
-function AssignModal({ initial, defaultOrganization = "", orgOptions, onClose, onSave }) {
+function AssignModal({ initial, options, organizationFilter, onClose, onSave }) {
   const [form, setForm] = useState(
-    initial || {
-      userName: "",
-      email: "",
-      organization: defaultOrganization,
-      jobCode: "",
-      startDate: "",
-      endDate: "",
-      status: "Active",
-    }
+    initial || { userId: "", jobCodeId: "", startDate: "", status: "Active" }
   );
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const update = (key, value) => setForm((f) => ({ ...f, [key]: value }));
+  const update = (key, value) => { setForm((f) => ({ ...f, [key]: value })); setError(""); };
+
+  const users = options.users.filter((u) => !organizationFilter || u.organization === organizationFilter);
+  // keep the current user listed when editing, even if now inactive
+  if (initial && !users.some((u) => u.id === initial.userId)) {
+    users.push({ id: initial.userId, name: initial.userName, email: initial.email, organization: initial.organization });
+  }
+  const selected = users.find((u) => u.id === form.userId);
+  const jobs = options.jobCodes.filter((j) => j.organization === selected?.organization);
+
+  const submit = async () => {
+    if (!form.userId) return setError("Select a user");
+    setSaving(true);
+    try {
+      await onSave({ userId: form.userId, jobCodeId: form.jobCodeId, startDate: form.startDate, status: form.status });
+    } catch (err) {
+      setError(errorText(err));
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="admin-modal-backdrop" onClick={onClose}>
@@ -143,75 +165,48 @@ function AssignModal({ initial, defaultOrganization = "", orgOptions, onClose, o
 
         <div className="admin-modal-body">
           <label>
-            User Name
-            <input
-              value={form.userName}
-              onChange={(e) => update("userName", e.target.value)}
-              placeholder="e.g. Saranya P"
-            />
-          </label>
-          <label>
-            Email
-            <input
-              value={form.email}
-              onChange={(e) => update("email", e.target.value)}
-              placeholder="name@company.com"
-            />
-          </label>
-          <label>
-            Organization
+            User
             <select
-              value={form.organization}
-              onChange={(e) => update("organization", e.target.value)}
+              value={form.userId}
+              onChange={(e) => { setForm((f) => ({ ...f, userId: e.target.value, jobCodeId: "" })); setError(""); }}
             >
-              <option value="">Select organization</option>
-              {orgOptions.map((o) => (
-                <option key={o} value={o}>{o}</option>
-              ))}
+              <option value="">Select user</option>
+              {users.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
             </select>
           </label>
           <label>
+            Organization
+            <input value={selected?.organization || ""} readOnly placeholder="Filled from the user" />
+          </label>
+          <label>
             Job Code
-            <input
-              value={form.jobCode}
-              onChange={(e) => update("jobCode", e.target.value)}
-              placeholder="e.g. React Developer"
-            />
+            <select value={form.jobCodeId} onChange={(e) => update("jobCodeId", e.target.value)}>
+              <option value="">Select job code</option>
+              {jobs.map((j) => <option key={j.id} value={j.id}>{j.label}</option>)}
+              {initial?.jobCodeId && form.userId === initial.userId && !jobs.some((j) => j.id === initial.jobCodeId) && (
+                <option value={initial.jobCodeId}>{initial.jobCode}</option>
+              )}
+            </select>
           </label>
 
-          {/* End Date removed — Start Date only */}
           <label>
             Start Date
-            <input
-              type="date"
-              value={form.startDate}
-              onChange={(e) => update("startDate", e.target.value)}
-            />
+            <input type="date" value={form.startDate} onChange={(e) => update("startDate", e.target.value)} />
           </label>
 
           <label>
             Status
-            <select
-              value={form.status}
-              onChange={(e) => update("status", e.target.value)}
-            >
-              <option>Active</option>
-              <option>Pending</option>
-              <option>Inactive</option>
+            <select value={form.status} onChange={(e) => update("status", e.target.value)}>
+              {options.statuses.map((s) => <option key={s}>{s}</option>)}
             </select>
           </label>
+          {error && <div className="import-error">{error}</div>}
         </div>
 
         <div className="admin-modal-footer">
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              if (!form.userName.trim() || !form.organization) return;
-              onSave(form);
-            }}
-          >
-            {initial ? "Save Changes" : "Assign"}
+          <button className="btn btn-primary" onClick={submit} disabled={saving}>
+            {saving ? "Saving..." : initial ? "Save Changes" : "Assign"}
           </button>
         </div>
       </div>
@@ -223,8 +218,10 @@ function AssignModal({ initial, defaultOrganization = "", orgOptions, onClose, o
 
 export default function UserAssignments({ organizationFilter = "", embedded = false, onAssignmentsChange } = {}) {
   const { hasPermission } = usePermissionSystem();
-  const [assignments, setAssignments] = useAssignments();
-  const [organizations] = useOrganizations();
+  const [assignments, setAssignments] = useState([]);
+  const [options, setOptions] = useState(EMPTY_OPTIONS);
+  const [loading, setLoading] = useState(true);
+  const [viewing, setViewing] = useState(null);
   const [search, setSearch] = useState("");
   const [orgFilter, setOrgFilter] = useState("All");
   const [jobFilter, setJobFilter] = useState("All");
@@ -236,18 +233,20 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
   const [activeSection, setActiveSection] = useState("assignments");
   const fileInputRef = useRef(null);
 
-  const updateAssignments = (nextOrUpdater) => {
-    const next = typeof nextOrUpdater === "function" ? nextOrUpdater(assignments) : nextOrUpdater;
-    setAssignments(next);
-    onAssignmentsChange?.(next);
-  };
+  async function loadData() {
+    try {
+      const [list, opts] = await Promise.all([api.get("/user-assignments/"), api.get("/user-accounts/options/")]);
+      setAssignments(list.data);
+      setOptions(opts.data);
+      onAssignmentsChange?.(list.data);
+    } catch (err) {
+      setImportError(errorText(err));
+    } finally {
+      setLoading(false);
+    }
+  }
 
-  // organizations created on the Organizations page (active ones; keep the current one when editing)
-  const orgOptions = useMemo(() => {
-    const names = organizations.filter((o) => o.status === "Active" && (!organizationFilter || o.name === organizationFilter)).map((o) => o.name);
-    if (editing?.organization && !names.includes(editing.organization)) names.push(editing.organization);
-    return names;
-  }, [organizations, editing, organizationFilter]);
+  useEffect(() => { loadData(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const scopedAssignments = useMemo(() => organizationFilter ? assignments.filter((a) => a.organization === organizationFilter) : assignments, [assignments, organizationFilter]);
   const orgs = useMemo(() => uniqueValues(scopedAssignments, "organization"), [scopedAssignments]);
@@ -278,21 +277,30 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
     setImportError("");
     try {
       const rows = await readExcelFile(file);
-      const mapped = rows.map((r) =>
-        mapRow(r, {
-          userName: ["User Name", "Name", "User"],
+      const mapped = rows.map((r) => {
+        const m = mapRow(r, {
           email: ["Email"],
           organization: ["Organization", "Org"],
           jobCode: ["Job Code", "JobCode"],
           startDate: ["Start Date", "StartDate"],
           endDate: ["End Date", "EndDate"],
           status: ["Status"],
-        })
-      );
-      updateAssignments(mapped.map((m, i) => ({ ...m, id: organizationFilter ? Date.now() + i : i + 1, organization: organizationFilter || m.organization })));
+        });
+        return {
+          ...m,
+          organization: organizationFilter || m.organization,
+          startDate: excelDate(m.startDate),
+          endDate: excelDate(m.endDate),
+        };
+      });
+      const { data } = await api.post("/user-assignments/import/", { rows: mapped });
+      await loadData();
+      if (data.errors.length) {
+        setImportError(`Added ${data.created}, updated ${data.updated}, failed ${data.errors.length}. ${data.errors.slice(0, 5).join(" | ")}`);
+      }
       setPage(1);
     } catch (err) {
-      setImportError("Couldn't read that file. Please upload a valid Excel (.xlsx) file.");
+      setImportError(err.response ? errorText(err) : "Couldn't import that file. Please check the file and your connection.");
     } finally {
       e.target.value = "";
     }
@@ -317,23 +325,24 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
     URL.revokeObjectURL(url);
   }
 
-  function handleSave(form) {
+  async function handleSave(form) {
     if (editing ? !hasPermission("user_assignments.update") : !hasPermission("user_assignments.create")) return;
-    if (editing) {
-      updateAssignments((list) => list.map((a) => (a.id === editing.id ? { ...a, ...form, organization: organizationFilter || form.organization } : a)));
-    } else {
-      updateAssignments((list) => [
-        { ...form, organization: organizationFilter || form.organization, id: Date.now() },
-        ...list,
-      ]);
-    }
+    if (editing) await api.put(`/user-assignments/${editing.id}/`, form);
+    else await api.post("/user-assignments/", form);
+    await loadData();
     setModalOpen(false);
     setEditing(null);
   }
 
-  function handleDelete(id) {
+  async function handleDelete(id) {
     if (!hasPermission("user_assignments.delete")) return;
-    updateAssignments((list) => list.filter((a) => a.id !== id));
+    if (!window.confirm("Delete this assignment?")) return;
+    try {
+      await api.delete(`/user-assignments/${id}/`);
+      await loadData();
+    } catch (err) {
+      setImportError(errorText(err));
+    }
   }
 
   return (
@@ -382,9 +391,9 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
             />
           </div>
           <div className="admin-filters">
-            <Filter label="Org" value={orgFilter} onChange={setOrgFilter} options={orgs} />
-            <Filter label="Job Code" value={jobFilter} onChange={setJobFilter} options={jobs} />
-            <Filter label="Status" value={statusFilter} onChange={setStatusFilter} options={statuses} />
+            <Filter label="Org" value={orgFilter} onChange={(v) => { setOrgFilter(v); setPage(1); }} options={orgs} />
+            <Filter label="Job Code" value={jobFilter} onChange={(v) => { setJobFilter(v); setPage(1); }} options={jobs} />
+            <Filter label="Status" value={statusFilter} onChange={(v) => { setStatusFilter(v); setPage(1); }} options={statuses} />
           </div>
         </div>
 
@@ -406,7 +415,7 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
             </thead>
             <tbody>
               {pageRows.length === 0 ? (
-                <tr><td colSpan={9} className="admin-empty">No assignments found.</td></tr>
+                <tr><td colSpan={9} className="admin-empty">{loading ? "Loading..." : "No assignments found."}</td></tr>
               ) : (
                 pageRows.map((a) => (
                   <tr key={a.id}>
@@ -425,7 +434,7 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
                     <td><StatusBadge status={a.status} /></td>
                     <td>
                       <div className="actions-cell">
-                        <button className="icon-btn" title="View"><Eye size={16} /></button>
+                        <button className="icon-btn" title="View" onClick={() => setViewing(a)}><Eye size={16} /></button>
                         {hasPermission("user_assignments.update") && <button
                           className="icon-btn"
                           title="Edit"
@@ -458,12 +467,30 @@ export default function UserAssignments({ organizationFilter = "", embedded = fa
           onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
         />
 
+        {viewing && (
+          <div className="admin-modal-backdrop" onClick={() => setViewing(null)}>
+            <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="admin-modal-header">
+                <h2>Assignment Details</h2>
+                <button className="icon-btn" onClick={() => setViewing(null)}><X size={18} /></button>
+              </div>
+              <div className="admin-modal-body">
+                {[["User", viewing.userName], ["Email", viewing.email], ["Organization", viewing.organization],
+                  ["Job Code", viewing.jobCode], ["Start Date", viewing.startDate], ["End Date", viewing.endDate],
+                  ["Status", viewing.status]].map(([l, v]) => (
+                  <div key={l}><b>{l}:</b> <Dash value={v} /></div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ===== Modal ===== */}
         {modalOpen && (
           <AssignModal
             initial={editing}
-            defaultOrganization={organizationFilter}
-            orgOptions={orgOptions}
+            options={options}
+            organizationFilter={organizationFilter}
             onClose={() => { setModalOpen(false); setEditing(null); }}
             onSave={handleSave}
           />

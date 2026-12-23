@@ -11,21 +11,10 @@ import {
   ChevronRight,
   X,
   ArrowLeft,
-  Users,
-  CalendarDays,
-  Wallet,
-  FileText,
-  Brain,
-  Target,
-  BriefcaseBusiness,
-  UserRoundPlus,
-  UserRoundMinus,
-  ChartNoAxesCombined,
-  Settings,
 } from "lucide-react";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
-import { useOrganizations, useAssignments, useUsers } from "./Orgstore";
+import { useOrganizations, useAssignments, useUsers, organizationApi } from "./Orgstore";
 import { usePermissionSystem } from "./permissionSystem";
 import Timesheet from "./Timesheet";
 import Leavepermission from "./Leavepermission";
@@ -45,22 +34,6 @@ import Permissions from "./Permissions";
 import "./Organizations.css";
 
 const STATUS_OPTIONS = ["All", "Active", "Inactive"];
-
-// Keep the organization workspace aligned with every entry in Sidebar's HR Operations section.
-const HR_MODULES = [
-  { id: "scheduler", label: "Scheduler", icon: CalendarDays, columns: ["Employee", "Schedule", "Status"] },
-  { id: "timesheets", label: "Timesheets", icon: CalendarDays, columns: ["Employee", "Period", "Hours"] },
-  { id: "leave", label: "Leave and Permissions", icon: CalendarDays, columns: ["Employee", "Leave type", "Status"] },
-  { id: "payslips", label: "Payslips", icon: Wallet, columns: ["Employee", "Pay period", "Net pay"] },
-  { id: "compliance", label: "Compliance Documents", icon: FileText, columns: ["Document", "Owner", "Status"] },
-  { id: "performance", label: "Performance Review", icon: Brain, columns: ["Employee", "Review cycle", "Rating"] },
-  { id: "goals", label: "Goals Review", icon: Target, columns: ["Goal", "Owner", "Progress"] },
-  { id: "job-portal", label: "Job Portal", icon: BriefcaseBusiness, columns: ["Position", "Department", "Status"] },
-  { id: "onboarding", label: "Onboarding", icon: UserRoundPlus, columns: ["New hire", "Start date", "Stage"] },
-  { id: "offboarding", label: "Offboarding", icon: UserRoundMinus, columns: ["Employee", "Last day", "Stage"] },
-  { id: "reports", label: "HR Reports", icon: ChartNoAxesCombined, columns: ["Report", "Period", "Updated"] },
-  { id: "settings", label: "Settings", icon: Settings, columns: ["Setting", "Value", "Status"] },
-];
 
 // Topbar title/section for every module inside the organization workspace.
 // This is what keeps the Topbar in sync with the Sidebar tab you clicked.
@@ -84,26 +57,7 @@ const WORKSPACE_TITLES = {
   settings: { section: "HR Operations", title: "Settings" },
 };
 
-const SAMPLE_NAMES = ["Aarav Mehta", "Maya Patel", "Rohan Shah"];
-const SAMPLE_EMPLOYEES = [
-  { id: "employee-aarav", values: ["Aarav Mehta", "Engineering", "Software Engineer", "aarav.mehta@lernevo.example", "Active"] },
-  { id: "employee-maya", values: ["Maya Patel", "People Operations", "HR Operations Specialist", "maya.patel@lernevo.example", "Active"] },
-  { id: "employee-rahul", values: ["Rahul Sharma", "Finance", "Financial Analyst", "rahul.sharma@lernevo.example", "Active"] },
-  { id: "employee-priya", values: ["Priya Nair", "Marketing", "Marketing Manager", "priya.nair@lernevo.example", "Active"] },
-];
 const EMPLOYEE_COLUMNS = ["Employee Name", "Department", "Designation", "Email", "Employment Status"];
-const createOrganizationData = (orgName) => Object.fromEntries(HR_MODULES.map((module, index) => [
-  module.id,
-  [
-    { id: `${index}-1`, values: [SAMPLE_NAMES[index % SAMPLE_NAMES.length], ["Standard shift", "Week 1", "Annual leave", "Nov 2026", "Employment agreement", "Q4 2026", "Improve onboarding", "Frontend Engineer", "Joining documents", "Exit checklist", "Monthly headcount", "Approval workflow"][index], ["Active", "Submitted", "Approved", "₹84,500", "Current", "4.5 / 5", "60%", "Open", "In progress", "In progress", "Dec 2026", "Enabled"][index]] },
-  ],
-]));
-
-function loadOrganizationData() {
-  try { return JSON.parse(localStorage.getItem("lv-organization-hr-data") || "{}"); }
-  catch (error) { return {}; }
-}
-
 const EMPTY_FORM = {
   name: "",
   department: "",
@@ -113,6 +67,8 @@ const EMPTY_FORM = {
   status: "Active",
 };
 
+const EMPTY_EMPLOYEE = { name: "", department: "", designation: "", email: "", status: "Active" };
+
 const organizationIdFor = (organization) => organization.id || `org-${organization.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
 
 // Existing HR pages use localStorage directly. Namespace their keys while the
@@ -120,7 +76,8 @@ const organizationIdFor = (organization) => organization.id || `org-${organizati
 const ORGANIZATION_STORAGE_BRIDGE = Symbol.for("lernevo.organizationStorageBridge");
 let storageMethodsOriginal = null;
 let storageMethodsWrapped = null;
-const unscopedStorageKeys = new Set(["lv-role", "lernevo_user", "user", "role", "lv-organizations", "lv-organization-hr-data"]);
+// Login keys must never be scoped, otherwise API calls lose the token inside a workspace.
+const unscopedStorageKeys = new Set(["lv-role", "lernevo_user", "user", "role", "auth_token", "token", "user_name", "user_code", "user_email"]);
 function setOrganizationStorageScope(organizationName) {
   const storage = window.Storage?.prototype;
   if (!storage) return;
@@ -333,7 +290,7 @@ function PersistedModuleComponent({ organizationName, moduleId, component: Compo
 
 export default function Organizations() {
   const { setActiveOrganization: setPermissionOrganization, hasPermission } = usePermissionSystem();
-  const [organizations, setOrganizations] = useOrganizations();
+  const [organizations, , { loading, error: loadError, reload }] = useOrganizations();
   const [assignments, setAssignments] = useAssignments();
   const [users] = useUsers();
   const [query, setQuery] = useState("");
@@ -341,11 +298,13 @@ export default function Organizations() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [selected, setSelected] = useState(null);
   const [activeOrganization, setActiveOrganization] = useState(null);
-  const [visitedOrganizations, setVisitedOrganizations] = useState([]);
   const [activeModule, setActiveModule] = useState("employees");
-  const [organizationData, setOrganizationData] = useState(loadOrganizationData);
-  const [recordDraft, setRecordDraft] = useState("");
-  const [employeeDraft, setEmployeeDraft] = useState({ name: "", department: "", designation: "", email: "", status: "Active" });
+  const [employees, setEmployees] = useState([]);
+  const [employeesLoading, setEmployeesLoading] = useState(false);
+  const [employeesError, setEmployeesError] = useState("");
+  const [employeeDraft, setEmployeeDraft] = useState(EMPTY_EMPLOYEE);
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
   const allAssignmentsRef = useRef(null);
   const globalAppearanceRef = useRef(null);
   setOrganizationStorageScope(activeOrganization ? organizationIdFor(activeOrganization) : null);
@@ -363,11 +322,19 @@ export default function Organizations() {
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
+  const activeId = activeOrganization?.id;
   useEffect(() => {
-    if (organizations.some((organization) => !organization.id)) {
-      setOrganizations((current) => current.map((organization) => ({ ...organization, id: organizationIdFor(organization) })));
-    }
-  }, [organizations, setOrganizations]);
+    setEmployees([]);
+    setEmployeesError("");
+    if (!activeId) return undefined;
+    let cancelled = false;
+    setEmployeesLoading(true);
+    organizationApi.employees(activeId)
+      .then((rows) => { if (!cancelled) setEmployees(rows); })
+      .catch((error) => { if (!cancelled) setEmployeesError(error.message); })
+      .finally(() => { if (!cancelled) setEmployeesLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeId]);
 
   const filtered = organizations.filter((org) => {
     const matchesQuery = org.name.toLowerCase().includes(query.toLowerCase());
@@ -378,12 +345,14 @@ export default function Organizations() {
   const openAdd = () => {
     if (!hasPermission("organizations.create")) return;
     setForm(EMPTY_FORM);
+    setFormError("");
     setModal({ mode: "add" });
   };
 
   const openEdit = (org) => {
     if (!hasPermission("organizations.update")) return;
-    setForm({ ...org, id: organizationIdFor(org) });
+    setForm({ ...org });
+    setFormError("");
     setModal({ mode: "edit", org });
   };
 
@@ -401,27 +370,7 @@ export default function Organizations() {
     if (allAssignmentsRef.current) setAssignments(allAssignmentsRef.current.filter((assignment) => assignment.organization === organization.name));
     setActiveOrganization(organization);
     setPermissionOrganization(organization);
-    setVisitedOrganizations((visited) => visited.some((item) => organizationIdFor(item) === organization.id) ? visited : [...visited, organization]);
     setActiveModule("employees");
-    setOrganizationData((current) => {
-      const orgData = current[organization.id] || current[organization.name] || {};
-      const employees = orgData.employees || [];
-      const normalizedEmployees = [
-        ...SAMPLE_EMPLOYEES,
-        ...employees.filter((employee) => !SAMPLE_EMPLOYEES.some((sample) => sample.values[0] === employee.values?.[0]))
-          .map((employee) => ({ ...employee, values: [employee.values?.[0] || "New employee", employee.values?.[1] || "People Operations", employee.values?.[2] || "Team member", employee.values?.[3] || "", employee.values?.[4] || "Active"] })),
-      ];
-      const next = {
-        ...current,
-        [organization.id]: {
-          ...createOrganizationData(org.name),
-          ...orgData,
-          employees: normalizedEmployees,
-        },
-      };
-      try { localStorage.setItem("lv-organization-hr-data", JSON.stringify(next)); } catch (error) { /* keep the current session data */ }
-      return next;
-    });
   };
 
   const closeWorkspace = () => {
@@ -432,6 +381,7 @@ export default function Organizations() {
     allAssignmentsRef.current = null;
     setActiveOrganization(null);
     if (organizations[0]) setPermissionOrganization(organizations[0]);
+    reload(); // refresh employee counts
   };
 
   const renderWorkspaceModule = (moduleId, org) => {
@@ -445,11 +395,14 @@ export default function Organizations() {
       return <div className="orgs-workspace-empty" role="status">You do not have permission to view this module.</div>;
     }
     if (moduleId === "employees") {
-      const rows = (organizationData[organizationIdFor(org)] || organizationData[org.name])?.employees || [];
       return <>
-        <div className="orgs-module-header"><div><h2>Employees</h2><p>Employee directory · {org.name}</p></div>{activeOrganization?.name === org.name && hasPermission("organizations.employees.create") && <button className="orgs-add-btn" onClick={() => setModal({ mode: "record" })}><Plus size={16} /> Add Employee</button>}</div>
-        <div className="orgs-module-stats"><article><span>{rows.length}</span><small>Employees</small></article><article><span>{org.status}</span><small>Organization status</small></article><article><span>Sample data</span><small>Workspace source</small></article></div>
-        <div className="orgs-table-wrap"><table className="orgs-table orgs-data-table orgs-employee-table"><thead><tr>{EMPLOYEE_COLUMNS.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}>{EMPLOYEE_COLUMNS.map((column, index) => <td key={column}>{row.values[index] || "—"}</td>)}</tr>)}</tbody></table></div>
+        <div className="orgs-module-header"><div><h2>Employees</h2><p>Employee directory · {org.name}</p></div>{hasPermission("organizations.employees.create") && <button className="orgs-add-btn" onClick={openAddEmployee}><Plus size={16} /> Add Employee</button>}</div>
+        <div className="orgs-module-stats"><article><span>{employees.length}</span><small>Employees</small></article><article><span>{org.status}</span><small>Organization status</small></article></div>
+        {employeesError && <div className="orgs-workspace-empty" role="alert">{employeesError}</div>}
+        <div className="orgs-table-wrap"><table className="orgs-table orgs-data-table orgs-employee-table"><thead><tr>{EMPLOYEE_COLUMNS.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>
+          {(employeesLoading || (!employeesError && employees.length === 0)) && <tr><td colSpan={EMPLOYEE_COLUMNS.length} className="orgs-empty-row">{employeesLoading ? "Loading..." : "No employees yet."}</td></tr>}
+          {employees.map((employee) => <tr key={employee.id}>{[employee.name, employee.department, employee.designation, employee.email, employee.status].map((value, index) => <td key={EMPLOYEE_COLUMNS[index]}>{value || "—"}</td>)}</tr>)}
+        </tbody></table></div>
       </>;
     }
     const Components = {
@@ -490,10 +443,10 @@ export default function Organizations() {
             ? {
               organization: org,
               people: [
-                ...((organizationData[organizationIdFor(org)] || organizationData[org.name])?.employees || []).map((employee) => ({
+                ...employees.map((employee) => ({
                   id: `${organizationIdFor(org)}:${employee.id}`,
-                  name: employee.values?.[0] || "Employee",
-                  email: employee.values?.[3] || "",
+                  name: employee.name,
+                  email: employee.email,
                   employeeId: employee.id,
                   organizationId: organizationIdFor(org),
                   organizationName: org.name,
@@ -557,49 +510,43 @@ export default function Organizations() {
   };
 
   const renderTimesheet = (org) => {
-    const employees = ((organizationData[organizationIdFor(org)] || organizationData[org.name])?.employees || []).map((employee, index) => ({ id: index + 1, name: employee.values[0], role: employee.values[2], dept: employee.values[1], team: employee.values[1].toLowerCase().replace(/\W+/g, "-"), rule: "general", leaves: [] }));
-    const departments = [...new Set(employees.map((employee) => employee.dept))];
+    const people = employees.map((employee, index) => ({ id: index + 1, name: employee.name, role: employee.designation, dept: employee.department, team: employee.department.toLowerCase().replace(/\W+/g, "-"), rule: "general", leaves: [] }));
+    const departments = [...new Set(people.map((employee) => employee.dept))];
     const config = {
       labels: { employees: "Employees", departments: "Departments", teams: "Teams" },
       tasks: ["Project work", "Meetings", "Operations", "Training", "Support"],
       shifts: { general: { name: "General shift", workDays: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", brk: 1, tz: "Asia/Kolkata", desc: "Mon–Fri" } },
-      teams: departments.map((department) => ({ id: department.toLowerCase().replace(/\W+/g, "-"), name: `${department} Team`, lead: employees.find((employee) => employee.dept === department)?.id })),
-      employees,
+      teams: departments.map((department) => ({ id: department.toLowerCase().replace(/\W+/g, "-"), name: `${department} Team`, lead: people.find((employee) => employee.dept === department)?.id })),
+      employees: people,
     };
     return <PersistedModuleComponent key={`${organizationIdFor(org)}:timekeeping:${activeModule}`} organizationName={organizationIdFor(org)} moduleId="timekeeping" component={Timesheet} componentProps={{ tab: activeModule === "timesheets" ? "timesheet" : "scheduler", role: "superadmin", config, organizationId: organizationIdFor(org) }} />;
   };
 
-  const activeModuleConfig = activeModule === "employees"
-    ? { id: "employees", label: "Employees", icon: Users, columns: EMPLOYEE_COLUMNS }
-    : HR_MODULES.find((module) => module.id === activeModule);
-  const addWorkspaceRecord = (event) => {
+  const openAddEmployee = () => {
+    setEmployeeDraft(EMPTY_EMPLOYEE);
+    setFormError("");
+    setModal({ mode: "record" });
+  };
+
+  const addEmployee = async (event) => {
     event.preventDefault();
-    const addingEmployee = activeModule === "employees";
-    if (addingEmployee ? !hasPermission("organizations.employees.create") : !hasPermission("organizations.records.manage")) return;
-    if ((!addingEmployee && !recordDraft.trim()) || (addingEmployee && !employeeDraft.name.trim()) || !activeOrganization) return;
-    const organizationId = organizationIdFor(activeOrganization);
-    const scopedData = organizationData[organizationId] || organizationData[activeOrganization.name] || {};
-    const next = {
-      ...organizationData,
-      [organizationId]: {
-        ...scopedData,
-        [activeModule]: [...(scopedData[activeModule] || []), {
-          id: `${activeModule}-${Date.now()}`,
-          values: activeModule === "employees"
-            ? [employeeDraft.name.trim(), employeeDraft.department.trim(), employeeDraft.designation.trim(), employeeDraft.email.trim(), employeeDraft.status]
-            : [recordDraft.trim(), activeModuleConfig.columns[1] === "Department" ? "People Operations" : "New record", "Active"],
-        }],
-      },
-    };
-    setOrganizationData(next);
-    try { localStorage.setItem("lv-organization-hr-data", JSON.stringify(next)); } catch (error) { /* keep the current session data */ }
-    setRecordDraft("");
-    setEmployeeDraft({ name: "", department: "", designation: "", email: "", status: "Active" });
-    setModal(null);
+    if (!hasPermission("organizations.employees.create") || !activeOrganization || saving) return;
+    setSaving(true);
+    setFormError("");
+    try {
+      const created = await organizationApi.addEmployee(activeOrganization.id, employeeDraft);
+      setEmployees((rows) => [...rows, created]);
+      setModal(null);
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const openDelete = (org) => {
     if (!hasPermission("organizations.delete")) return;
+    setFormError("");
     setModal({ mode: "delete", org });
   };
 
@@ -612,55 +559,48 @@ export default function Organizations() {
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (modal?.mode === "add" && !hasPermission("organizations.create")) return;
     if (modal?.mode === "edit" && !hasPermission("organizations.update")) return;
-    if (!form.name.trim() || !form.department.trim()) return;
-
-    if (modal.mode === "add") {
-      setOrganizations((prev) => [...prev, { ...form, id: organizationIdFor(form) }]);
-    } else if (modal.mode === "edit") {
-      setOrganizations((prev) =>
-        prev.map((o) => (o.name === modal.org.name ? { ...form } : o))
-      );
-      // keep user assignments linked if the organization is renamed
-      if (modal.org.name !== form.name) {
-        setAssignments((prev) =>
-          prev.map((a) => (a.organization === modal.org.name ? { ...a, organization: form.name } : a))
-        );
-        setOrganizationData((current) => {
-          const id = organizationIdFor(modal.org);
-          const existing = current[id] || current[modal.org.name];
-          if (!existing) return current;
-          const next = { ...current, [id]: existing };
-          delete next[modal.org.name];
-          localStorage.setItem("lv-organization-hr-data", JSON.stringify(next));
-          return next;
-        });
+    if (!form.name.trim() || !form.department.trim() || saving) return;
+    setSaving(true);
+    setFormError("");
+    try {
+      if (modal.mode === "add") {
+        await organizationApi.create(form);
+      } else {
+        const saved = await organizationApi.update(modal.org.id, form);
+        // keep user assignments linked if the organization is renamed
+        if (modal.org.name !== saved.name) {
+          setAssignments((prev) =>
+            prev.map((a) => (a.organization === modal.org.name ? { ...a, organization: saved.name } : a))
+          );
+          if (selected === modal.org.name) setSelected(saved.name);
+        }
       }
-      if (selected === modal.org.name && modal.org.name !== form.name) {
-        setSelected(form.name);
-      }
-      if (modal.org.name !== form.name) {
-        setVisitedOrganizations((visited) => visited.map((org) => org.name === modal.org.name ? { ...form } : org));
-      }
+      await reload();
+      closeModal();
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setSaving(false);
     }
-    closeModal();
   };
 
-  const handleConfirmDelete = () => {
-    if (!hasPermission("organizations.delete")) return;
-    setOrganizations((prev) => prev.filter((o) => o.name !== modal.org.name));
-    if (selected === modal.org.name) setSelected(null);
-    setVisitedOrganizations((visited) => visited.filter((org) => org.name !== modal.org.name));
-    setOrganizationData((current) => {
-      const next = { ...current };
-      delete next[organizationIdFor(modal.org)];
-      delete next[modal.org.name];
-      localStorage.setItem("lv-organization-hr-data", JSON.stringify(next));
-      return next;
-    });
-    closeModal();
+  const handleConfirmDelete = async () => {
+    if (!hasPermission("organizations.delete") || saving) return;
+    setSaving(true);
+    setFormError("");
+    try {
+      await organizationApi.remove(modal.org.id);
+      if (selected === modal.org.name) setSelected(null);
+      await reload();
+      closeModal();
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const isFormMode = modal && (modal.mode === "add" || modal.mode === "edit");
@@ -754,12 +694,12 @@ export default function Organizations() {
                 {filtered.length === 0 && (
                   <tr>
                     <td colSpan={8} className="orgs-empty-row">
-                      No organizations found.
+                      {loading ? "Loading..." : loadError || "No organizations found."}
                     </td>
                   </tr>
                 )}
                 {filtered.map((org) => (
-                  <tr key={org.name}>
+                  <tr key={org.id}>
                     <td className="orgs-checkbox-col">
                       <button
                         className={`orgs-radio ${selected === org.name ? "orgs-radio-checked" : ""}`}
@@ -792,27 +732,15 @@ export default function Organizations() {
                       </span>
                     </td>
                     <td className="orgs-actions-col">
-                      {hasPermission("organizations.update") && <button
-                        className="orgs-icon-btn"
-                        title="View"
-                        onClick={(event) => { event.stopPropagation(); openView(org); }}
-                      >
+                      <button className="orgs-icon-btn" title="View" onClick={() => openView(org)}>
                         <Eye size={15} />
-                      </button>}
-                      {hasPermission("organizations.delete") && <button
-                        className="orgs-icon-btn"
-                        title="Edit"
-                        onClick={() => openEdit(org)}
-                      >
+                      </button>
+                      {hasPermission("organizations.update") && <button className="orgs-icon-btn" title="Edit" onClick={() => openEdit(org)}>
                         <Pencil size={15} />
                       </button>}
-                      <button
-                        className="orgs-icon-btn orgs-icon-btn-danger"
-                        title="Delete"
-                        onClick={() => openDelete(org)}
-                      >
+                      {hasPermission("organizations.delete") && <button className="orgs-icon-btn orgs-icon-btn-danger" title="Delete" onClick={() => openDelete(org)}>
                         <Trash2 size={15} />
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}
@@ -838,24 +766,20 @@ export default function Organizations() {
             </div>
           </div>
           </>}
-          <div className="orgs-workspace-cache">
-            {visitedOrganizations.map((org) => (
-              <section key={org.name} className={`orgs-workspace ${activeOrganization?.name === org.name ? "is-active" : "is-cached"}`}>
-                {activeOrganization?.name === org.name && <>
-                <div className="orgs-workspace-topline">
-                  <button className="orgs-back-btn" onClick={closeWorkspace}><ArrowLeft size={16} /> All organizations</button>
+          {activeOrganization && <div className="orgs-workspace-cache">
+            <section className="orgs-workspace is-active">
+              <div className="orgs-workspace-topline">
+                <button className="orgs-back-btn" onClick={closeWorkspace}><ArrowLeft size={16} /> All organizations</button>
+              </div>
+              <div className="orgs-workspace-layout">
+                <div className="orgs-module-content orgs-native-module-content">
+                  {activeModule === "scheduler" || activeModule === "timesheets"
+                    ? renderTimesheet(activeOrganization)
+                    : <div className="orgs-module-panel is-active" data-module={activeModule}>{renderWorkspaceModule(activeModule, activeOrganization)}</div>}
                 </div>
-                <div className="orgs-workspace-layout">
-                  <div className="orgs-module-content orgs-native-module-content">
-                    {activeModule === "scheduler" || activeModule === "timesheets"
-                      ? renderTimesheet(org)
-                      : <div className="orgs-module-panel is-active" data-module={activeModule}>{renderWorkspaceModule(activeModule, org)}</div>}
-                  </div>
-                </div>
-                </>}
-              </section>
-            ))}
-          </div>
+              </div>
+            </section>
+          </div>}
         </div>
       </div>
 
@@ -934,6 +858,7 @@ export default function Organizations() {
                   <option value="Inactive">Inactive</option>
                 </select>
               </label>
+              {formError && <p className="orgs-confirm-text" role="alert">{formError}</p>}
             </div>
 
             <div className="orgs-modal-footer">
@@ -943,7 +868,7 @@ export default function Organizations() {
               <button
                 className="orgs-btn-primary"
                 onClick={handleSave}
-                disabled={!form.name.trim() || !form.department.trim() || (modal.mode === "add" ? !hasPermission("organizations.create") : !hasPermission("organizations.update"))}
+                disabled={saving || !form.name.trim() || !form.department.trim() || (modal.mode === "add" ? !hasPermission("organizations.create") : !hasPermission("organizations.update"))}
               >
                 {modal.mode === "add" ? "Add Organization" : "Save Changes"}
               </button>
@@ -954,18 +879,17 @@ export default function Organizations() {
 
       {modal?.mode === "record" && (
         <div className="orgs-modal-overlay" onClick={() => setModal(null)}>
-          <form className="orgs-modal" onClick={(event) => event.stopPropagation()} onSubmit={addWorkspaceRecord}>
-            <div className="orgs-modal-header"><div className="orgs-modal-title">Add to {activeModuleConfig.label}</div><button type="button" className="orgs-modal-close" onClick={() => setModal(null)}><X size={18} /></button></div>
+          <form className="orgs-modal" onClick={(event) => event.stopPropagation()} onSubmit={addEmployee}>
+            <div className="orgs-modal-header"><div className="orgs-modal-title">Add to Employees</div><button type="button" className="orgs-modal-close" onClick={() => setModal(null)}><X size={18} /></button></div>
             <div className="orgs-modal-body">
-              {activeModule === "employees" ? <>
-                <label className="orgs-field"><span>Employee Name</span><input autoFocus value={employeeDraft.name} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, name: event.target.value }))} placeholder="Full name" /></label>
-                <label className="orgs-field"><span>Department</span><input value={employeeDraft.department} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, department: event.target.value }))} placeholder="Department" /></label>
-                <label className="orgs-field"><span>Designation</span><input value={employeeDraft.designation} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, designation: event.target.value }))} placeholder="Job title" /></label>
-                <label className="orgs-field"><span>Email</span><input type="email" value={employeeDraft.email} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, email: event.target.value }))} placeholder="name@company.com" /></label>
-                <label className="orgs-field"><span>Employment Status</span><select value={employeeDraft.status} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, status: event.target.value }))}><option>Active</option><option>On leave</option><option>Inactive</option></select></label>
-              </> : <label className="orgs-field"><span>{activeModuleConfig.columns[0]}</span><input autoFocus value={recordDraft} onChange={(event) => setRecordDraft(event.target.value)} placeholder={`Enter ${activeModuleConfig.columns[0].toLowerCase()}`} /></label>}
+              <label className="orgs-field"><span>Employee Name</span><input autoFocus type="text" value={employeeDraft.name} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, name: event.target.value }))} placeholder="Full name" /></label>
+              <label className="orgs-field"><span>Department</span><input type="text" value={employeeDraft.department} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, department: event.target.value }))} placeholder="Department" /></label>
+              <label className="orgs-field"><span>Designation</span><input type="text" value={employeeDraft.designation} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, designation: event.target.value }))} placeholder="Job title" /></label>
+              <label className="orgs-field"><span>Email</span><input type="email" value={employeeDraft.email} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, email: event.target.value }))} placeholder="name@company.com" /></label>
+              <label className="orgs-field"><span>Employment Status</span><select value={employeeDraft.status} onChange={(event) => setEmployeeDraft((draft) => ({ ...draft, status: event.target.value }))}><option>Active</option><option>On leave</option><option>Inactive</option></select></label>
+              {formError && <p className="orgs-confirm-text" role="alert">{formError}</p>}
             </div>
-            <div className="orgs-modal-footer"><button type="button" className="orgs-btn-secondary" onClick={() => setModal(null)}>Cancel</button><button type="submit" className="orgs-btn-primary" disabled={activeModule === "employees" ? !hasPermission("organizations.employees.create") || !employeeDraft.name.trim() || !employeeDraft.department.trim() : !hasPermission("organizations.records.manage") || !recordDraft.trim()}>Add {activeModule === "employees" ? "employee" : "record"}</button></div>
+            <div className="orgs-modal-footer"><button type="button" className="orgs-btn-secondary" onClick={() => setModal(null)}>Cancel</button><button type="submit" className="orgs-btn-primary" disabled={saving || !employeeDraft.name.trim() || !employeeDraft.department.trim() || !employeeDraft.email.trim()}>Add employee</button></div>
           </form>
         </div>
       )}
@@ -1052,13 +976,14 @@ export default function Organizations() {
                 Are you sure you want to delete <strong>{modal.org.name}</strong>? This
                 action cannot be undone.
               </p>
+              {formError && <p className="orgs-confirm-text" role="alert">{formError}</p>}
             </div>
 
             <div className="orgs-modal-footer">
               <button className="orgs-btn-secondary" onClick={closeModal}>
                 Cancel
               </button>
-              <button className="orgs-btn-danger" onClick={handleConfirmDelete}>
+              <button className="orgs-btn-danger" onClick={handleConfirmDelete} disabled={saving}>
                 Delete
               </button>
             </div>

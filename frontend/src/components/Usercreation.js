@@ -1,29 +1,17 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   UserPlus, Search, Eye, Pencil, Trash2, X, Copy, Check, RefreshCw,
   EyeOff, ShieldAlert, ChevronLeft, ChevronRight, Plus,
 } from "lucide-react";
-import { useOrganizations, useUsers } from "./Orgstore";
 import { usePermissionSystem } from "./permissionSystem";
-import { API_BASE_URL } from "../config";
+import api from "../api";
 import "./Usercreation.css";
 
-const ROLES = ["Admin", "HR Manager", "Manager", "Trainer", "Employee"];
 const PAGE_SIZE = 8;
 
-// Django endpoint that creates the user AND emails the login details (see users_email_view.py).
-// Adjust the path if your urls.py uses a different one.
-const CREATE_USER_URL = `${API_BASE_URL}/users/create/`;
+const errorText = (err) =>
+  err.response?.data?.error || err.response?.data?.detail || "Could not reach the server. Please try again.";
 
-// false = no server call. The user is only added in the browser and no email is sent.
-// Change to true once the backend endpoint is ready.
-const USE_BACKEND = false;
-
-function authHeaders() {
-  const token =
-    localStorage.getItem("access_token") || localStorage.getItem("access") || localStorage.getItem("token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Names the built-in fields already use (extra fields can't reuse them)
@@ -104,8 +92,11 @@ const initialsOf = (name) =>
 
 export default function UserCreation({ organizationFilter = "" } = {}) {
   const { hasPermission } = usePermissionSystem();
-  const [users, setUsers] = useUsers();
-  const [organizations] = useOrganizations();
+  const [users, setUsers] = useState([]);
+  const [organizations, setOrganizations] = useState([]);
+  const [roles, setRoles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const canViewUsers = hasPermission("users.view");
 
@@ -123,6 +114,19 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
   const [labels, setLabels] = useState(loadLabels);
   const [renameMode, setRenameMode] = useState(false);
 
+  useEffect(() => {
+    if (!canViewUsers) return;
+    Promise.all([api.get("/user-accounts/"), api.get("/user-accounts/options/")])
+      .then(([list, options]) => {
+        setUsers(list.data);
+        setOrganizations(options.data.organizations);
+        setRoles(options.data.roles);
+        setLoadError("");
+      })
+      .catch((err) => setLoadError(errorText(err)))
+      .finally(() => setLoading(false));
+  }, [canViewUsers]);
+
   const setLabel = (key, value) => {
     const v = value.trim() || DEFAULT_LABELS[key]; // empty -> back to the default name
     const clash = Object.entries(labels).some(([k, l]) => k !== key && l.toLowerCase() === v.toLowerCase());
@@ -135,7 +139,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
   };
 
   const activeOrgs = useMemo(
-    () => organizations.filter((o) => o.status === "Active" && (!organizationFilter || o.name === organizationFilter)),
+    () => organizations.filter((o) => !organizationFilter || o.name === organizationFilter),
     [organizations, organizationFilter]
   );
 
@@ -230,58 +234,44 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
         .map((c) => ({ id: c.id, label: c.label.trim(), value: c.value.trim() })),
     };
 
-    if (modal.mode === "edit") {
-      setUsers((list) => list.map((u) => (u.id === modal.user.id ? { ...u, ...clean, code: form.code.trim() } : u)));
-      closeModal();
-      return;
-    }
-
-    // ----- create: server creates the account and emails the temporary password -----
+    const payload = {
+      ...clean,
+      custom_fields: Object.fromEntries(clean.customFields.map((c) => [c.label, c.value])),
+    };
     setSending(true);
     setApiError("");
-    let emailSent = false;
-    let serverCode = "";
     try {
-      if (!USE_BACKEND) throw new Error("backend-off");
-      const res = await fetch(CREATE_USER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ ...clean, password: form.password, send_email: form.sendEmail,
-          // sent as { "Blood Group": "O+", ... } -> handle in Django (e.g. store in a JSONField)
-          custom_fields: Object.fromEntries(clean.customFields.map((c) => [c.label, c.value])),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setApiError(data.error || data.detail || `Could not create the user (error ${res.status}).`);
-        setSending(false);
+      if (modal.mode === "edit") {
+        const { data } = await api.put(`/user-accounts/${modal.user.id}/`, { ...payload, code: form.code.trim() });
+        setUsers((list) => list.map((u) => (u.id === data.id ? data : u)));
+        closeModal();
         return;
       }
-      emailSent = Boolean(data.email_sent);
-      serverCode = data.user_code || "";
+      // server creates the account and emails the temporary password
+      const { data } = await api.post("/user-accounts/", { ...payload, password: form.password, send_email: form.sendEmail });
+      setUsers((list) => [data, ...list]);
+      const credentials = { email: data.email, password: form.password };
+      setForm(EMPTY_FORM); setErrors({}); setCopied(false); setSending(false);
+      setModal({ mode: "created", user: data, credentials, emailSent: data.email_sent, emailRequested: form.sendEmail });
     } catch (err) {
-      if (err.message !== "backend-off") {
-        setApiError("Could not reach the server. Please check your connection and try again.");
-        setSending(false);
-        return;
-      }
+      setErrors(err.response?.data?.errors || {});
+      setApiError(errorText(err));
+      setSending(false);
     }
-
-    const next = users.reduce((m, u) => Math.max(m, parseInt(String(u.code).replace(/\D/g, ""), 10) || 0), 0) + 1;
-    const user = {
-      ...clean, id: Date.now(), code: serverCode || `USR-${String(next).padStart(4, "0")}`,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    setUsers((list) => [user, ...list]);
-    const credentials = { email: user.email, password: form.password };
-    setForm(EMPTY_FORM); setErrors({}); setCopied(false); setSending(false);
-    setModal({ mode: "created", user, credentials, emailSent, emailRequested: form.sendEmail, backendOff: !USE_BACKEND });
   };
 
-  const confirmDelete = () => {
-    if (!hasPermission("users.delete")) return;
-    setUsers((list) => list.filter((u) => u.id !== modal.user.id));
-    closeModal();
+  const confirmDelete = async () => {
+    if (!hasPermission("users.delete") || sending) return;
+    setSending(true);
+    setApiError("");
+    try {
+      await api.delete(`/user-accounts/${modal.user.id}/`);
+      setUsers((list) => list.filter((u) => u.id !== modal.user.id));
+      closeModal();
+    } catch (err) {
+      setApiError(errorText(err));
+      setSending(false);
+    }
   };
 
   const copyCredentials = async () => {
@@ -333,7 +323,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
                     <span>{labels.role}:</span>
                     <select value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
                       <option>All</option>
-                      {ROLES.map((r) => <option key={r}>{r}</option>)}
+                      {roles.map((r) => <option key={r}>{r}</option>)}
                     </select>
                   </label>
                   <label>
@@ -344,6 +334,8 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
                   </label>
                 </div>
               </section>
+
+              {loadError && <div className="uc-api-error">{loadError}</div>}
 
               <div className="uc-table-wrap">
                 <table className="uc-table">
@@ -357,7 +349,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
                     {pageRows.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="uc-empty">
-                          {users.length === 0 ? "No users yet. Click “Create User” to add the first one." : "No users match your filters."}
+                          {loading ? "Loading..." : users.length === 0 ? "No users yet. Click “Create User” to add the first one." : "No users match your filters."}
                         </td>
                       </tr>
                     ) : (
@@ -452,7 +444,8 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
                 <div className="uc-field">
                   <FieldLabel id="uc-role" k="role" labels={labels} onRename={setLabel} rename={renameMode} required />
                   <select id="uc-role" value={form.role} onChange={(e) => setField("role", e.target.value)}>
-                    {ROLES.map((r) => <option key={r}>{r}</option>)}
+                    {roles.map((r) => <option key={r}>{r}</option>)}
+                    {form.role && !roles.includes(form.role) && <option>{form.role}</option>}
                   </select>
                 </div>
                 <div className="uc-field">
@@ -542,7 +535,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
             <div className="uc-modal-footer">
               <button type="button" className="uc-btn-secondary" onClick={closeModal}>Cancel</button>
               <button type="submit" className="uc-btn-primary" disabled={sending}>
-                {sending ? "Creating..." : modal.mode === "add" ? "Create User" : "Save Changes"}
+                {sending ? "Saving..." : modal.mode === "add" ? "Create User" : "Save Changes"}
               </button>
             </div>
           </form>
@@ -559,9 +552,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
             </div>
             <div className="uc-modal-body">
               <p className="uc-text"><b>{modal.user.name}</b> ({modal.user.code}) was added to <b>{modal.user.organization}</b>.</p>
-              {modal.backendOff ? (
-                <div className="uc-note uc-note-warn">Email sending will start working once the backend is connected.</div>
-              ) : modal.emailSent ? (
+              {modal.emailSent ? (
                 <div className="uc-note uc-note-ok"><Check size={15} /> Login details were emailed to <b>{modal.credentials.email}</b>.</div>
               ) : (
                 <div className="uc-note uc-note-warn">
@@ -623,10 +614,11 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
             </div>
             <div className="uc-modal-body">
               <p className="uc-text">Are you sure you want to delete <b>{modal.user.name}</b>? This action cannot be undone.</p>
+              {apiError && <div className="uc-api-error">{apiError}</div>}
             </div>
             <div className="uc-modal-footer">
               <button type="button" className="uc-btn-secondary" onClick={closeModal}>Cancel</button>
-              <button type="button" className="uc-btn-danger" onClick={confirmDelete}>Delete</button>
+              <button type="button" className="uc-btn-danger" onClick={confirmDelete} disabled={sending}>Delete</button>
             </div>
           </div>
         </div>

@@ -1,78 +1,108 @@
-// orgStore.js
-// One shared data store for Organizations + User Assignments.
-// Organizations page, User Assignments page, Timesheet and Scheduler all read
-// from here, so anything created in one page shows up in the others.
-// Data is kept in localStorage so it survives page refresh / navigation.
+// Orgstore.js
+// Organizations come from the backend (organization.py). No seed / demo data.
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import api from "../api";
 
-const ORG_KEY = "lv-organizations";
-const ASG_KEY = "lv-assignments";
-const USR_KEY = "lv-users";
-
-const SEED_ORGS = [
-  { name: "Lernevo Tech", department: "Engineering", industry: "Technology", country: "United States", website: "https://lernevo.tech", status: "Active" },
-  { name: "GreenLeaf Wellness", department: "Operations", industry: "Health & Wellness", country: "Canada", website: "https://greenleaf.ca", status: "Active" },
-  { name: "Northwind Logistics", department: "Logistics", industry: "Logistics", country: "United Kingdom", website: "https://northwind.co.uk", status: "Active" },
-  { name: "Acme Retail", department: "Sales", industry: "Retail", country: "Australia", website: "https://acme.com.au", status: "Inactive" },
-];
-
-const SEED_USERS = [
-  { id: 101, code: "USR-0001", name: "Ganga", email: "Ganga30@gmail.com", phone: "+91 98765 43210", role: "Employee", organization: "Lernevo Tech", department: "Engineering", status: "Active", createdAt: "2026-10-01" },
-  { id: 102, code: "USR-0002", name: "Meera Iyer", email: "meera.iyer@greenleaf.ca", phone: "+91 91234 56780", role: "HR Manager", organization: "GreenLeaf Wellness", department: "Operations", status: "Active", createdAt: "2026-10-12" },
-];
-
-const SEED_ASSIGNMENTS = [
-  { id: 1, userName: "Saranya P", email: "saranyapandiyarajan30@gmail.com", organization: "Lernevo Tech", jobCode: "React Developer", startDate: "2025-04-01", endDate: "", status: "Active" },
-  { id: 2, userName: "Thanga Janani", email: "thangajanani6@gmail.com", organization: "Lernevo Tech", jobCode: "UI Designer", startDate: "2025-05-15", endDate: "", status: "Active" },
-];
-
-function load(key, seed) {
+// All calls go through api.js: base URL, Token header and 401 handling live there.
+async function request(url, { method = "get", body } = {}) {
   try {
-    const raw = localStorage.getItem(key);
-    if (raw) return JSON.parse(raw);
-  } catch (err) { /* ignore */ }
-  return seed;
+    const response = await api.request({ url, method, data: body });
+    return response.data;
+  } catch (error) {
+    const status = error.response?.status;
+    throw new Error(error.response?.data?.detail || (status ? `Request failed (${status})` : "Cannot reach the server."));
+  }
 }
 
-function makeStore(key, seed) {
-  let value = load(key, seed);
+async function listOrganizations() {
+  const rows = [];
+  let page = 1;
+  let pages = 1;
+  do {
+    const data = await request(`/organizations/?page=${page}&page_size=100`);
+    rows.push(...data.results);
+    pages = data.pages;
+    page += 1;
+  } while (page <= pages);
+  return rows;
+}
+
+export const organizationApi = {
+  create: (values) => request("/organizations/", { method: "post", body: values }),
+  update: (id, values) => request(`/organizations/${id}/`, { method: "patch", body: values }),
+  remove: (id) => request(`/organizations/${id}/`, { method: "delete" }),
+  employees: async (id) => (await request(`/organizations/${id}/employees/`)).results,
+  addEmployee: (id, values) => request(`/organizations/${id}/employees/`, { method: "post", body: values }),
+};
+
+// ---------- stores ----------
+function createStore(initial) {
+  let value = initial;
   const listeners = new Set();
-  const emit = () => listeners.forEach((l) => l());
-
-  // other browser tabs
-  if (typeof window !== "undefined") {
-    window.addEventListener("storage", (e) => {
-      if (e.key === key) { value = load(key, seed); emit(); }
-    });
-  }
-
   return {
     get: () => value,
     set: (next) => {
       value = typeof next === "function" ? next(value) : next;
-      try { localStorage.setItem(key, JSON.stringify(value)); } catch (err) { /* ignore */ }
-      emit();
+      listeners.forEach((listener) => listener());
     },
-    subscribe: (l) => { listeners.add(l); return () => listeners.delete(l); },
+    subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
   };
 }
 
-const orgStore = makeStore(ORG_KEY, SEED_ORGS);
-const asgStore = makeStore(ASG_KEY, SEED_ASSIGNMENTS);
-const usrStore = makeStore(USR_KEY, SEED_USERS);
+// Assignments and users are still browser-only (not yet connected to the API).
+function persistedStore(key) {
+  const load = () => {
+    try { return JSON.parse(localStorage.getItem(key)) || []; } catch (err) { return []; }
+  };
+  const store = createStore(load());
+  const setValue = store.set;
+  store.set = (next) => {
+    setValue(next);
+    try { localStorage.setItem(key, JSON.stringify(store.get())); } catch (err) { /* ignore */ }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", (e) => { if (e.key === key) setValue(load()); });
+  }
+  return store;
+}
+
+const orgStore = createStore([]);
+const orgStatus = createStore({ loading: true, error: "" });
+const asgStore = persistedStore("lv-assignments");
+const usrStore = persistedStore("lv-users");
+
+let latestLoad = 0;
+export async function reloadOrganizations() {
+  const current = ++latestLoad;
+  orgStatus.set({ loading: true, error: "" });
+  try {
+    const rows = await listOrganizations();
+    if (current !== latestLoad) return;
+    orgStore.set(rows);
+    orgStatus.set({ loading: false, error: "" });
+  } catch (err) {
+    if (current !== latestLoad) return;
+    orgStore.set([]);
+    orgStatus.set({ loading: false, error: err.message });
+  }
+}
 
 const useStore = (store) => [
   useSyncExternalStore(store.subscribe, store.get),
   store.set,
 ];
 
-export const useOrganizations = () => useStore(orgStore);
+export function useOrganizations() {
+  const [organizations, setOrganizations] = useStore(orgStore);
+  const [status] = useStore(orgStatus);
+  useEffect(() => { reloadOrganizations(); }, []);
+  return [organizations, setOrganizations, { ...status, reload: reloadOrganizations }];
+}
 export const useAssignments = () => useStore(asgStore);
-// Users created by the Super Admin on the User Creation page (passwords are never stored here)
 export const useUsers = () => useStore(usrStore);
 
-// Assignment id -> Timesheet/Scheduler employee id (offset so it never clashes with the demo employees)
+// Assignment id -> Timesheet/Scheduler employee id
 export const ASSIGNED_ID_OFFSET = 1000000;
 
 // Turn assignments into the "employee" shape Timesheet + Scheduler use.
