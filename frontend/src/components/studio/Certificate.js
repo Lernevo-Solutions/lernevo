@@ -328,30 +328,54 @@ function HeroArt() {
 
 /* ---------- author screen: design + edit the certificate ---------- */
 export function CertificateEditor({ course, onBack, onSave }) {
-  const [c, setC] = useState(() => getCert(course));
+  /* unsaved draft (kept in this browser) wins over the saved design, so a refresh loses nothing */
+  const draftKey = `cert-draft:${course.id}`;
+  const [c, setC] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(draftKey)) || getCert(course); } catch { return getCert(course); }
+  });
+  const opened = useRef(JSON.stringify(c)); /* for Revert */
+  const queue = useRef(Promise.resolve()); /* server saves go one after another */
   const [base, setBase] = useState(() => JSON.stringify(getCert(course)));
   const [tab, setTab] = useState("template");
   const [sample, setSample] = useState("Aarav Sharma");
   const [score, setScore] = useState(92);
-  const [toast, setToast] = useState(false);
   const [full, setFull] = useState(false);
   const [burst, setBurst] = useState(0);
+  const [saveError, setSaveError] = useState("");
   const deskRef = useRef(null);
   const dirty = JSON.stringify(c) !== base;
   const [t1, t2] = colorsOf(c);
 
   const change = (patch) => setC((p) => ({ ...p, ...patch }));
   const set = (k) => (e) => change({ [k]: e.target.value });
-  const save = async () => {
-    onSave(c);
-    try {
-      await saveCertificateDesign(course.id, c);
-    } catch (e) {
-      window.alert(e?.response?.status === 404 ? "Saved in this browser only. Save the course to the server first, then save the certificate again." : `Certificate not saved to server: ${errorText(e)}`);
-      return;
-    }
-    setBase(JSON.stringify(c)); setToast(true); setBurst((b) => b + 1);
+  const save = () => {
+    const design = c;
+    const json = JSON.stringify(design);
+    onSave(design);
+    setSaveError("");
+    /* the demo "Sample Course" is not in the database: the browser draft is its only copy */
+    if (String(course.id) === "sample") { setBase(json); return; }
+    queue.current = queue.current.then(async () => {
+      try {
+        await saveCertificateDesign(course.id, design);
+        setBase(json);
+        if (localStorage.getItem(draftKey) === json) localStorage.removeItem(draftKey);
+      } catch (e) {
+        setSaveError(e?.response?.status === 404
+          ? "Saved in this browser only, because this course is not on the server yet. Save the course first."
+          : `Certificate not saved to the server: ${errorText(e)}`);
+      }
+    });
   };
+
+  /* every change: keep a draft at once, then auto-save after a short pause */
+  useEffect(() => {
+    if (!dirty) return undefined;
+    try { localStorage.setItem(draftKey, JSON.stringify(c)); } catch { /* storage full (large images) */ }
+    const t = setTimeout(save, 1200);
+    return () => clearTimeout(t);
+  }, [c]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* gentle 3D tilt of the certificate following the mouse */
   const tilt = (e) => {
     const el = deskRef.current;
@@ -361,7 +385,7 @@ export function CertificateEditor({ course, onBack, onSave }) {
     el.style.setProperty("--ry", `${(((e.clientX - r.left) / r.width - 0.5) * 7).toFixed(2)}deg`);
   };
   const untilt = () => { const el = deskRef.current; if (el) { el.style.setProperty("--rx", "0deg"); el.style.setProperty("--ry", "0deg"); } };
-  const revert = () => setC(JSON.parse(base));
+  const revert = () => setC(JSON.parse(opened.current));
 
   /* click a line on the certificate -> jump to its field */
   const pick = (f) => {
@@ -369,12 +393,6 @@ export function CertificateEditor({ course, onBack, onSave }) {
     setTab(f.endsWith("2") ? "sign" : "text");
     setTimeout(() => { const el = document.getElementById(`ce-${f}`); if (el) { el.focus(); el.select?.(); } }, 70);
   };
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const t = setTimeout(() => setToast(false), 2200);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   /* Ctrl/Cmd + S saves, Esc closes full screen */
   useEffect(() => {
@@ -394,7 +412,7 @@ export function CertificateEditor({ course, onBack, onSave }) {
     <div className="cert-ed">
       <div className="ce-hero">
         <div className="ce-hero-text">
-          <button className="link-back" onClick={onBack}>← Back to courses</button>
+          <button className="link-back" onClick={() => { if (dirty) save(); onBack(); }}>← Back to courses</button>
           <span className="ce-chip">✦ Certificate studio</span>
           <h1>Design your <span>certificate</span></h1>
           <p>{course.title}</p>
@@ -407,14 +425,15 @@ export function CertificateEditor({ course, onBack, onSave }) {
         </div>
         <div className="ce-hero-art"><HeroArt /></div>
         <div className="ce-hero-actions">
-          <span className={`ce-state${dirty ? " dirty" : ""}`}>{dirty ? "● Unsaved changes" : "✓ All changes saved"}</span>
+          <span className={`ce-state${dirty ? " dirty" : ""}`}>{saveError ? "● Not saved" : dirty ? "● Saving…" : "✓ All changes saved"}</span>
           <div>
-            {dirty && <button className="btn btn-ghost" onClick={revert}>↺ Revert</button>}
+            {JSON.stringify(c) !== opened.current && <button className="btn btn-ghost" onClick={revert}>↺ Revert</button>}
             <button className="btn btn-ghost" onClick={() => window.print()}>⬇ Download sample</button>
-            <button className="btn btn-primary" onClick={save} disabled={!dirty && !toast} title="Ctrl + S">{toast ? "✓ Saved" : "Save certificate"}</button>
           </div>
         </div>
       </div>
+
+      {saveError && <p className="cert-off ce-save-error" role="alert">{saveError}</p>}
 
       <div className="ce-grid">
         <section className="ce-panel">
@@ -634,12 +653,11 @@ export function CertificateEditor({ course, onBack, onSave }) {
               <CertificateView cert={c} course={course} name={sample.trim() || undefined} score={score} onPick={pick} />
             </div>
           </div>
-          <p className="ce-tip">✎ Click any text on the certificate to edit it · Ctrl + S to save</p>
+          <p className="ce-tip">✎ Click any text on the certificate to edit it · changes save automatically</p>
           {!c.enabled && <p className="cert-off">Certificate is switched off, so learners will not see a download button.</p>}
         </aside>
       </div>
 
-      {toast && <div className="ce-toast" role="status">✓ Certificate saved for this course</div>}
 
       {full && (
         <div className="ce-modal" onClick={() => setFull(false)}>

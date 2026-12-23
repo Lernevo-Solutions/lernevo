@@ -91,7 +91,9 @@ const initialsOf = (name) =>
 
 export default function UserCreation({ organizationFilter = "" } = {}) {
   const [access, setAccess] = useState([]);
-  const hasPermission = (key) => access.includes(key); // server sonnadhu mattum
+  // server sonnadhu mattum. Edhaavadhu oru users access irundhaa view um undu (access.py maadhiri)
+  const hasPermission = (key) =>
+    key === "users.view" ? access.some((k) => k.startsWith("users.")) : access.includes(key);
   const [users, setUsers] = useState([]);
   const [organizations, setOrganizations] = useState([]);
   const [roles, setRoles] = useState([]);
@@ -121,7 +123,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
         setAccess(data.access);
         setOrganizations(data.organizations);
         setRoles(data.roles);
-        if (data.access.includes("users.view")) setUsers((await api.get("/user-accounts/")).data);
+        if (data.access.some((k) => k.startsWith("users."))) setUsers((await api.get("/user-accounts/")).data);
       } catch (err) {
         if (err.response?.status !== 403) setLoadError(errorText(err));
       } finally {

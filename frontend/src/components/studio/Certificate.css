@@ -699,3 +699,45 @@
 .ce-toast { background: linear-gradient(135deg, #1e1b4b, #312e81); box-shadow: 0 16px 36px #1e1b4b66; }
 
 @media print { .cert-ed::before { display: none !important; } }
+
+/* =====================================================
+   ALIGNMENT FIX (appended last)
+   ===================================================== */
+/* use the full page width: no blank strip on the right */
+.cert-ed { width: 100%; max-width: none; }
+.ce-save-error { margin: 8px 0 0; }
+
+/* keep the seal ribbon clear of the certificate ID */
+.cert-frame:has(> .cert-id) { padding-bottom: 3.8cqw; }
+.cert-foot > .cert-seal.ss-medal:not(.ss-img) { margin-bottom: 1.6cqw; }
+.cert-t-bold .cert-id { bottom: 1.9cqw; }
+
+/* bold: keep the ornament below the colour header */
+.cert-t-bold .cert-sub { margin-top: 4.8cqw; }
+
+/* the whole preview fits the screen height */
+@media screen and (min-width: 981px) {
+  .ce-desk .cert-print-host.cert-live { max-width: max(520px, calc((100vh - 230px) * 1.414)); margin: 0 auto; }
+}
+
+/* minimal: keep the ID inside the bottom line */
+.cert-t-minimal .cert-frame:has(> .cert-id) { padding-bottom: 5.4cqw; }
+.cert-t-minimal .cert-id { bottom: 3.7cqw; }
+
+/* gradient title looked faded because of the white text-shadow */
+.cert-title { text-shadow: none; }
+
+/* =====================================================
+   SPACING: side gaps + room around the certificate preview
+   ===================================================== */
+.cert-ed { box-sizing: border-box; padding: 16px 20px 20px; }
+.ce-hero { padding: 10px 24px; }
+.ce-hero-text { gap: 4px; }
+.ce-hero h1 { margin: 0; }
+.ce-hero-chips { margin-top: 0; }
+.ce-grid { gap: 18px; margin-top: 14px; }
+.ce-stage { gap: 12px; padding: 16px; }
+.ce-desk { padding: 24px; }
+@media screen and (min-width: 981px) {
+  .ce-desk .cert-print-host.cert-live { max-width: max(480px, calc((100vh - 430px) * 1.414)); }
+}
