@@ -1,63 +1,210 @@
-import React, { useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Search, Users, Clock3, CheckCircle2, XCircle, ClipboardList, X, Pencil, Trash2, Eye, UserRound, Check, Send } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Search, Users, Clock3, CheckCircle2, XCircle, ClipboardList, X, Pencil, Trash2, UserRound, Check, Send } from "lucide-react";
 import "./Leavepermission.css";
+import api from "../api";
 
-const TABS = ["Holiday Sets", "Holiday Calendar", "Permissions"];
-const HOLIDAYS = [
-  {id:1,date:"2026-01-14",name:"Pongal",scope:"Tamil Nadu",type:"Regional"},{id:2,date:"2026-01-15",name:"Thiruvalluvar Day",scope:"Tamil Nadu",type:"Regional"},{id:3,date:"2026-01-26",name:"Republic Day",scope:"India",type:"National"},{id:4,date:"2026-03-08",name:"Maha Shivaratri",scope:"Tamil Nadu",type:"Regional"},{id:5,date:"2026-04-14",name:"Tamil New Year",scope:"Tamil Nadu",type:"Regional"},{id:6,date:"2026-08-15",name:"Independence Day",scope:"India",type:"National"},{id:7,date:"2026-10-02",name:"Gandhi Jayanti",scope:"India",type:"National"},
-];
-const INITIAL_SETS = [
-  {id:1,flag:"🇮🇳",name:"India – National Holidays",description:"Common holidays across India",region:"India",count:14,holidays:HOLIDAYS},
-  {id:2,flag:"🇮🇳",name:"India – Tamil Nadu",description:"State specific holidays",region:"Tamil Nadu",count:8,holidays:HOLIDAYS.filter(h=>h.scope==="Tamil Nadu")},
-  {id:3,flag:"🇺🇸",name:"United States – Federal Holidays",description:"Common holidays in US",region:"United States",count:8,holidays:[{id:11,date:"2026-01-01",name:"New Year's Day",scope:"United States",type:"National"},{id:12,date:"2026-07-04",name:"Independence Day",scope:"United States",type:"National"},{id:13,date:"2026-11-26",name:"Thanksgiving",scope:"United States",type:"National"}]},
-  {id:4,flag:"🇬🇧",name:"United Kingdom – Public Holidays",description:"Common holidays in UK",region:"United Kingdom",count:11,holidays:[{id:14,date:"2026-01-01",name:"New Year's Day",scope:"United Kingdom",type:"National"},{id:15,date:"2026-04-03",name:"Good Friday",scope:"United Kingdom",type:"National"}]},
-];
-const INITIAL_ASSIGNMENTS = [
-  {id:1,set:"India – National Holidays",flag:"🇮🇳",holidays:3,to:"Frontend Team",type:"Team",from:"2026-01-01",until:"2026-12-31",status:"Active",assigned:"12 Sep 2026"},
-  {id:2,set:"United States – Federal Holidays",flag:"🇺🇸",holidays:5,to:"Design Team",type:"Team",from:"2026-01-01",until:"2026-12-31",status:"Active",assigned:"10 Sep 2026"},
-  {id:3,set:"India – Tamil Nadu",flag:"🇮🇳",holidays:2,to:"Ravi Kumar",type:"Individual",from:"2026-01-01",until:"2026-12-31",status:"Active",assigned:"5 Sep 2026"},
-  {id:4,set:"India – National Holidays",flag:"🇮🇳",holidays:4,to:"Backend Team",type:"Team",from:"2026-10-01",until:"2026-12-31",status:"Upcoming",assigned:"2 Sep 2026"},
-  {id:5,set:"United Kingdom – Public Holidays",flag:"🇬🇧",holidays:6,to:"Priya Sharma",type:"Individual",from:"2026-01-01",until:"2026-12-31",status:"Active",assigned:"28 Aug 2026"},
-];
-const INITIAL_REQUESTS = [
-  {id:1,name:"Ananya S",code:"EMP0012",team:"Frontend Team",department:"Engineering",date:"2026-09-14",start:"10:30",end:"12:00",duration:1.5,reason:"Doctor appointment",details:"Regular health checkup with dermatologist.",status:"Pending",approver:"Ravi Kumar",applied:"2026-09-12",used:4.5,limit:12,available:7,teamAvailable:"7 of 8 members available"},
-  {id:2,name:"Ravi Kumar",code:"EMP0034",team:"Backend Team",department:"Engineering",date:"2026-09-14",start:"15:00",end:"16:30",duration:1.5,reason:"Personal work",details:"",status:"Approved",approver:"Ashok K",applied:"2026-09-10",used:3,limit:12,available:9,teamAvailable:"6 of 7 members available"},
-  {id:3,name:"Priya Sharma",code:"EMP0045",team:"HR Team",department:"HR",date:"2026-09-13",start:"11:00",end:"13:00",duration:2,reason:"Bank work",details:"",status:"Rejected",approver:"Ravi Kumar",applied:"2026-09-11",used:2,limit:12,available:10,teamAvailable:"4 of 5 members available"},
-  {id:4,name:"Karthik T",code:"EMP0061",team:"Accounts Team",department:"Finance",date:"2026-09-12",start:"14:00",end:"16:00",duration:2,reason:"Personal errand",details:"",status:"Pending",approver:"—",applied:"2026-09-10",used:1.5,limit:12,available:10.5,teamAvailable:"3 of 4 members available"},
-  {id:5,name:"Nithya S",code:"EMP0068",team:"Operations Team",department:"Operations",date:"2026-09-11",start:"10:00",end:"11:00",duration:1,reason:"School meeting",details:"Parent teacher meeting.",status:"Approved",approver:"Ashok K",applied:"2026-09-09",used:2,limit:12,available:10,teamAvailable:"7 of 8 members available"},
-  {id:6,name:"Arun P",code:"EMP0009",team:"Frontend Team",department:"Engineering",date:"2026-09-15",start:"13:00",end:"14:30",duration:1.5,reason:"Medical appointment",details:"Follow-up appointment.",status:"Pending",approver:"Ravi Kumar",applied:"2026-09-13",used:3,limit:12,available:9,teamAvailable:"7 of 8 members available"},
-];
-const TEAMS=["Frontend Team","Backend Team","Design Team","HR Team","Accounts Team","Operations Team"];
-const dayName=(v)=>new Date(`${v}T00:00:00`).toLocaleDateString("en-US",{weekday:"short"});
-const prettyDate=(v,opts={day:"numeric",month:"short",year:"numeric"})=>v?new Date(`${v}T00:00:00`).toLocaleDateString("en-GB",opts):"—";
-const hours=(a,b)=>{if(!a||!b)return 0;const [ah,am]=a.split(":").map(Number),[bh,bm]=b.split(":").map(Number);return Math.max(0,(bh*60+bm-ah*60-am)/60);};
-const cap=(s)=>s?s[0].toUpperCase()+s.slice(1):"";
+const pad = (n) => String(n).padStart(2, "0");
+const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dayName = (v) => new Date(`${v}T00:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+const prettyDate = (v) => v ? new Date(v.length === 10 ? `${v}T00:00:00` : v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
+const initials = (name) => name.split(" ").map((x) => x[0]).join("").slice(0, 2).toUpperCase();
+const flag = (country) => ({ india: "🇮🇳", "united states": "🇺🇸", usa: "🇺🇸", "united kingdom": "🇬🇧", uk: "🇬🇧" }[String(country).toLowerCase()] || "🌐");
+const errorText = (err) => err.response?.data?.detail || (err.response ? `Error ${err.response.status}` : `Server reach aagala (${err.message})`);
 
-function Modal({title,close,children}){return <div className="lp-overlay" onMouseDown={e=>e.target===e.currentTarget&&close()}><section className="lp-modal" role="dialog" aria-modal="true"><button className="lp-close" onClick={close}><X size={17}/></button><h2>{title}</h2>{children}</section></div>}
-function Status({value}){return <span className={`lp-status ${String(value).toLowerCase()}`}>{value}</span>}
-function HolidaySets({sets,setSets,selected,setSelected,modal,setModal,assignments,setAssignments}){
- const [query,setQuery]=useState("");const [holidayQuery,setHolidayQuery]=useState("");const [year,setYear]=useState("2026");const [selectedIds,setSelectedIds]=useState([1,2,3]);const [assigneeType,setAssigneeType]=useState("Team");const [assignee,setAssignee]=useState(TEAMS[0]);const [validFrom,setValidFrom]=useState("2026-01-01");const [validTo,setValidTo]=useState("2026-12-31");const [note,setNote]=useState("");
- const set=sets.find(s=>s.id===selected)||sets[0];const holidays=(set?.holidays||[]).filter(h=>h.date.startsWith(year)&&`${h.name} ${h.scope}`.toLowerCase().includes(holidayQuery.toLowerCase()));
- const assign=()=>{setAssignments([{id:Date.now(),set:set.name,flag:set.flag,holidays:selectedIds.length||set.holidays.length,to:assignee,type:assigneeType,from:validFrom,until:validTo,status:"Active",assigned:"Today"},...assignments]);setSelectedIds([]);setNote("");};
- return <div className="lp-holiday-grid"><section className="lp-card lp-set-list"><div className="lp-card-heading"><div><h2>Holiday Sets</h2><p>Manage holiday sets for different countries, regions or offices.</p></div></div><div className="lp-filter-row"><label className="lp-search"><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search holiday sets…"/></label><select aria-label="Country filter"><option>All</option><option>India</option><option>United States</option><option>United Kingdom</option></select></div><div className="lp-set-items">{sets.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).map(s=><button key={s.id} className={`lp-set-item ${s.id===set?.id?"chosen":""}`} onClick={()=>setSelected(s.id)}><span className="lp-flag">{s.flag}</span><span className="lp-set-copy"><b>{s.name}</b><small>{s.description}</small></span><span className="lp-count">{s.count} holidays</span><ChevronRight size={14}/></button>)}</div><button className="lp-button lp-button-outline lp-full" onClick={()=>setModal("Create Holiday Set")}><Plus size={16}/> Create Holiday Set</button></section>
- <section className="lp-card lp-set-detail"><div className="lp-card-heading"><div className="lp-set-title"><span className="lp-flag big">{set?.flag}</span><span><h2>{set?.name}</h2><p>{set?.description}</p></span></div><div className="lp-actions"><button className="lp-button lp-button-outline" onClick={()=>setModal("Edit Holiday Set")}><Pencil size={14}/> Edit</button><button className="lp-button" onClick={()=>setModal("Assign Holidays")}><Plus size={15}/> Assign Holidays</button><button className="lp-icon-action danger" title="Delete holiday set" onClick={()=>setSets(sets.filter(s=>s.id!==set.id))}><Trash2 size={15}/></button></div></div><div className="lp-set-stats"><div><CalendarDays/><b>{set?.count}</b><small>Total Holidays</small></div><div><Users/><b>{assignments.filter(a=>a.set===set?.name&&a.type==="Team").length}</b><small>Teams Assigned</small></div><div><UserRound/><b>{assignments.filter(a=>a.set===set?.name&&a.type==="Individual").length}</b><small>Employees Assigned</small></div></div><div className="lp-subtabs"><button className="active">Holidays ({set?.holidays.length})</button><button onClick={()=>{}}>Assigned To ({assignments.filter(a=>a.set===set?.name).length})</button></div><div className="lp-filter-row"><label className="lp-search"><Search size={15}/><input value={holidayQuery} onChange={e=>setHolidayQuery(e.target.value)} placeholder="Search holidays…"/></label><select value={year} onChange={e=>setYear(e.target.value)}><option>2026</option><option>2027</option><option>2025</option></select></div><div className="lp-table-wrap"><table><thead><tr><th></th><th>Date ↕</th><th>Day</th><th>Holiday Name</th><th>Scope</th><th>Type</th><th>Actions</th></tr></thead><tbody>{holidays.map(h=><tr key={h.id}><td><input type="checkbox" checked={selectedIds.includes(h.id)} onChange={e=>setSelectedIds(e.target.checked?[...selectedIds,h.id]:selectedIds.filter(i=>i!==h.id))}/></td><td>{prettyDate(h.date)}</td><td>{dayName(h.date)}</td><td><b>{h.name}</b></td><td>{h.scope}</td><td><span className={`lp-pill ${h.type.toLowerCase()}`}>{h.type}</span></td><td><button className="lp-icon-action" title="Edit holiday" onClick={()=>setModal("Edit Holiday")}><Pencil size={14}/></button><button className="lp-icon-action danger" title="Delete holiday" onClick={()=>setSets(sets.map(x=>x.id===set.id?{...x,holidays:x.holidays.filter(v=>v.id!==h.id),count:Math.max(0,x.count-1)}:x))}><Trash2 size={14}/></button></td></tr>)}</tbody></table></div></section>
- {modal&&modal!=="Assign Holidays"&&<Modal title={modal} close={()=>setModal(null)}><form className="lp-form" onSubmit={e=>{e.preventDefault();if(modal.includes("Holiday Set")){const fd=new FormData(e.currentTarget);const next={id:Date.now(),flag:"🌐",name:fd.get("name"),description:fd.get("description")||"Custom holiday set",region:"Custom",count:0,holidays:[]};setSets(modal.startsWith("Edit")?sets.map(s=>s.id===set.id?{...s,...next,id:s.id}:s):[next,...sets]);setSelected(next.id)}setModal(null)}}><label>Holiday set name<input name="name" defaultValue={modal.startsWith("Edit")?set?.name:""} placeholder="e.g. India — National Holidays" required/></label><label>Country / Region<input name="region" placeholder="Country or region" required/></label><label>Description<textarea name="description" placeholder="Describe this holiday set"/></label><div className="lp-modal-actions"><button type="button" className="lp-button lp-button-outline" onClick={()=>setModal(null)}>Cancel</button><button className="lp-button">Save Holiday Set</button></div></form></Modal>}{modal==="Assign Holidays"&&<Modal title="Assign Holidays" close={()=>setModal(null)}><p>Assign selected holidays to a team or employee.</p><form className="lp-form" onSubmit={e=>{e.preventDefault();assign()}}><div className="lp-selected-box"><b>Selected Holidays ({selectedIds.length})</b>{(set?.holidays||[]).filter(h=>selectedIds.includes(h.id)).map(h=><div className="lp-selected-holiday" key={h.id}><span>{prettyDate(h.date,{day:"numeric",month:"short"})}</span><span>{h.name}</span><button type="button" onClick={()=>setSelectedIds(selectedIds.filter(i=>i!==h.id))}><X size={13}/></button></div>)}</div><fieldset><legend>Assign to *</legend><label className="lp-radio"><input type="radio" name="assignTo" checked={assigneeType==="Team"} onChange={()=>{setAssigneeType("Team");setAssignee(TEAMS[0])}}/> Team</label><label className="lp-radio"><input type="radio" name="assignTo" checked={assigneeType==="Individual"} onChange={()=>{setAssigneeType("Individual");setAssignee("Ananya S")}}/> Individual Employee</label></fieldset><label>Select {assigneeType}<select value={assignee} onChange={e=>setAssignee(e.target.value)}>{(assigneeType==="Team"?TEAMS:["Ananya S","Ravi Kumar","Priya Sharma","Karthik T"]).map(x=><option key={x}>{x}</option>)}</select></label><fieldset><legend>Apply for *</legend><label className="lp-radio"><input type="radio" name="apply" defaultChecked/> Selected holidays</label><label className="lp-radio"><input type="radio" name="apply" onChange={()=>setSelectedIds(set.holidays.map(h=>h.id))}/> Entire holiday set</label></fieldset><div className="lp-inline-fields"><label>Valid From<input type="date" value={validFrom} onChange={e=>setValidFrom(e.target.value)}/></label><label>To<input type="date" value={validTo} onChange={e=>setValidTo(e.target.value)}/></label></div><label>Note (optional)<textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Add a note…"/></label><div className="lp-modal-actions"><button type="button" className="lp-button lp-button-outline" onClick={()=>setModal(null)}>Cancel</button><button className="lp-button"><Send size={15}/> Assign Holidays</button></div></form></Modal>}</div>
+function Modal({ title, close, children }) { return <div className="lp-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}><section className="lp-modal" role="dialog" aria-modal="true" aria-label={title}><button className="lp-close" aria-label="Close" onClick={close}><X size={17} /></button><h2>{title}</h2>{children}</section></div>; }
+function Status({ value }) { return <span className={`lp-status ${value.toLowerCase().replace(/ /g, "-")}`}>{value}</span>; }
+
+/* fields: [name, label, type, options, required] */
+function Form({ fields, initial, submit, close, busy, label = "Save" }) {
+  const [v, setV] = useState(initial);
+  const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
+  return <form className="lp-form" onSubmit={(e) => { e.preventDefault(); submit(v); }}>
+    {fields.map(([k, text, type = "text", options, required]) => <label key={k}>{text}
+      {type === "select" ? <select value={v[k]} onChange={set(k)} required={required}>{options.map(([value, t]) => <option key={value} value={value}>{t}</option>)}</select>
+        : type === "textarea" ? <textarea value={v[k]} onChange={set(k)} />
+          : <input type={type} value={v[k]} onChange={set(k)} required={required} />}
+    </label>)}
+    <div className="lp-modal-actions"><button type="button" className="lp-button lp-button-outline" onClick={close}>Cancel</button><button className="lp-button" disabled={busy}>{busy ? "Saving…" : label}</button></div>
+  </form>;
 }
-function HolidayCalendar({sets}){const [cursor,setCursor]=useState(new Date(2026,0,1));const [view,setView]=useState("Month");const [setFilter,setSetFilter]=useState("All Holiday Sets");const [country,setCountry]=useState("All");const [selected,setSelected]=useState("2026-01-14");const all=sets.flatMap(s=>s.holidays.map(h=>({...h,set:s.name,flag:s.flag})));const filtered=all.filter(h=>(setFilter==="All Holiday Sets"||h.set===setFilter)&&(country==="All"||h.scope===country));const key=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;const monthStart=new Date(cursor.getFullYear(),cursor.getMonth(),1),offset=monthStart.getDay();const cells=Array.from({length:42},(_,i)=>new Date(cursor.getFullYear(),cursor.getMonth(),i-offset+1));const dayHolidays=(d)=>filtered.filter(h=>h.date===key(d));return <div className="lp-calendar-layout"><aside className="lp-card lp-calendar-filters"><h2>Filters</h2><label>Holiday Set<select value={setFilter} onChange={e=>setSetFilter(e.target.value)}><option>All Holiday Sets</option>{sets.map(s=><option key={s.id}>{s.name}</option>)}</select></label><label>Country / Region<select value={country} onChange={e=>setCountry(e.target.value)}><option>All</option>{[...new Set(all.map(h=>h.scope))].map(x=><option key={x}>{x}</option>)}</select></label><label>Year<select value={cursor.getFullYear()} onChange={e=>setCursor(new Date(+e.target.value,cursor.getMonth(),1))}><option>2025</option><option>2026</option><option>2027</option></select></label><label>View</label><div className="lp-view-toggle">{["Month","Quarter","Year"].map(v=><button key={v} className={view===v?"active":""} onClick={()=>setView(v)}>{v}</button>)}</div></aside><section className="lp-card lp-calendar"><div className="lp-calendar-head"><h2>{view==="Month"?cursor.toLocaleString("en-US",{month:"long",year:"numeric"}):view==="Quarter"?`Q${Math.floor(cursor.getMonth()/3)+1} ${cursor.getFullYear()}`:`${cursor.getFullYear()}`}</h2><div><button className="lp-button lp-button-outline" onClick={()=>setCursor(new Date(2026,0,1))}>Today</button><button className="lp-icon-button" onClick={()=>setCursor(new Date(cursor.getFullYear(),cursor.getMonth()-1,1))}><ChevronLeft size={16}/></button><button className="lp-icon-button" onClick={()=>setCursor(new Date(cursor.getFullYear(),cursor.getMonth()+1,1))}><ChevronRight size={16}/></button></div></div><div className="lp-calendar-grid">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d=><b className="lp-weekday" key={d}>{d}</b>)}{cells.map((d,i)=><button key={i} onClick={()=>setSelected(key(d))} className={`lp-day ${d.getMonth()!==cursor.getMonth()?"muted":""} ${selected===key(d)?"selected":""}`}><span>{d.getDate()}</span>{dayHolidays(d).slice(0,1).map(h=><i key={h.id} className="lp-marker">{h.name}</i>)}</button>)}</div></section><aside className="lp-card lp-day-detail"><h3>Holidays on {prettyDate(selected)}</h3>{filtered.filter(h=>h.date===selected).map(h=><div className="lp-holiday-detail" key={h.id}><i/ ><span><b>{h.name}</b><small>{h.set}</small></span><em>{h.type}</em></div>)}{!filtered.some(h=>h.date===selected)&&<p className="lp-muted">No holidays on this date.</p>}<h3>Holiday Sets <button className="lp-link" onClick={()=>setSetFilter("All Holiday Sets")}>Manage</button></h3>{sets.map(s=><label className="lp-check-set" key={s.id}><input type="checkbox" checked={setFilter==="All Holiday Sets"||setFilter===s.name} onChange={e=>setSetFilter(e.target.checked?s.name:"All Holiday Sets")}/><span>{s.flag} {s.name}</span></label>)}</aside></div>}
-function PermissionView({isAdmin,user,requests,setRequests,modal,setModal}) {
- const [active,setActive]=useState(isAdmin?"Approval":"My Requests");
- const [q,setQ]=useState(""); const [department,setDepartment]=useState("All Departments"); const [team,setTeam]=useState("All Teams"); const [employee,setEmployee]=useState("All Employees"); const [status,setStatus]=useState("All Statuses"); const [from,setFrom]=useState("2026-09-01"); const [to,setTo]=useState("2026-09-30"); const [selected,setSelected]=useState(null); const [comment,setComment]=useState("");
- const [form,setForm]=useState({date:"2026-09-14",start:"10:30",end:"12:00",reason:"Doctor appointment",details:""}); const mineName=user.name||user.user_name||"Ananya S";
- const base=(isAdmin?requests:requests.filter(r=>r.name===mineName)).filter(r=>(department==="All Departments"||r.department===department)&&(team==="All Teams"||r.team===team)&&(employee==="All Employees"||r.name===employee)&&(status==="All Statuses"||r.status===status)&&(!from||r.date>=from)&&(!to||r.date<=to)&&(`${r.name} ${r.reason} ${r.team}`).toLowerCase().includes(q.toLowerCase()));
- const rows=base.filter(r=>active==="Approval"?r.status==="Pending":active==="Approved"?r.status==="Approved":active==="Rejected"?r.status==="Rejected":!isAdmin||r.name===mineName); const request=requests.find(r=>r.id===selected);
- const decide=next=>{if(request){setRequests(rs=>rs.map(r=>r.id===request.id?{...r,status:next,approver:"jk",managerComment:comment.trim()||r.managerComment||""}:r));setSelected(null)}};
- const duration=hours(form.start,form.end); const submit=e=>{e.preventDefault();setRequests(rs=>[{id:Date.now(),name:mineName,code:user.user_code||"EMP0091",team:"Frontend Team",department:"Engineering",date:form.date,start:form.start,end:form.end,duration,reason:form.reason,details:form.details,status:"Pending",approver:"Ravi Kumar",applied:"2026-09-14",used:4.5,limit:12,available:7,teamAvailable:"7 of 8 members available"},...rs]);setActive("My Requests");setModal(null)};
- const internalTabs=["My Requests","Approval","Approved","Rejected"];
- return <div className="lp-permissions">
-  <div className="lp-permission-toolbar"><div className="lp-internal-tabs" role="tablist" aria-label="Permission request status">{internalTabs.map(t=><button key={t} role="tab" aria-selected={active===t} onClick={()=>setActive(t)}>{t}{t==="Approval"&&<b>{requests.filter(r=>r.status==="Pending").length}</b>}</button>)}</div><button className="lp-button" onClick={()=>setModal("Apply for Permission")}><Plus size={15}/> New Permission Request</button></div>
-  <div className="lp-summary-grid">{[[Clock3,"Pending Approval",requests.filter(r=>r.status==="Pending").length,"Awaiting action","amber"],[CheckCircle2,"Approved",requests.filter(r=>r.status==="Approved").length,"This month","green"],[XCircle,"Rejected",requests.filter(r=>r.status==="Rejected").length,"This month","red"],[ClipboardList,"Total Requests",requests.length,"This month","blue"]].map(([Icon,label,value,sub,color])=><article className="lp-summary-card" key={label}><span className={`lp-summary-icon ${color}`}><Icon size={21}/></span><div><small>{label}</small><b>{value}</b><em>{sub}</em></div></article>)}</div>
-  <div className={`lp-permission-workspace ${request?"has-details":""}`}><section className="lp-card lp-permission-list"><div className="lp-filter-row lp-permission-filters"><label>Department<select value={department} onChange={e=>setDepartment(e.target.value)}><option>All Departments</option>{[...new Set(requests.map(r=>r.department))].map(x=><option key={x}>{x}</option>)}</select></label><label>Team<select value={team} onChange={e=>setTeam(e.target.value)}><option>All Teams</option>{[...new Set(requests.map(r=>r.team))].map(x=><option key={x}>{x}</option>)}</select></label><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}><option>All Employees</option>{requests.map(r=><option key={r.id}>{r.name}</option>)}</select></label><label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option>All Statuses</option><option>Pending</option><option>Approved</option><option>Rejected</option></select></label><label>Date Range<div className="lp-date-range"><input type="date" aria-label="From date" value={from} onChange={e=>setFrom(e.target.value)}/><span>–</span><input type="date" aria-label="To date" value={to} onChange={e=>setTo(e.target.value)}/></div></label></div><label className="lp-search lp-permission-search"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search by employee name, reason or keyword…"/></label><div className="lp-table-wrap"><table><thead><tr><th><input type="checkbox" aria-label="Select all requests"/></th><th>Employee</th><th>Department / Team</th><th>Date</th><th>Time</th><th>Duration</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td><input type="checkbox" aria-label={`Select ${r.name}`}/></td><td><span className="lp-avatar">{r.name.split(" ").map(x=>x[0]).join("").slice(0,2)}</span><b>{r.name}</b><small className="lp-block">{r.code}</small></td><td><b>{r.department}</b><small className="lp-block">{r.team}</small></td><td>{prettyDate(r.date,{day:"numeric",month:"short",year:"numeric"})} ({dayName(r.date)})</td><td>{r.start} – {r.end}</td><td>{r.duration} hrs</td><td>{r.reason}</td><td><Status value={r.status}/></td><td><button className="lp-button lp-button-outline small" onClick={()=>{setSelected(r.id);setComment(r.managerComment||"")}}>View</button></td></tr>)}</tbody></table></div><div className="lp-table-footer">Showing {rows.length?1:0} - {rows.length} of {base.length} requests</div></section>
-  {request&&<aside className="lp-card lp-request-details"><div className="lp-card-heading"><h2>Permission Request Details</h2><button className="lp-close" aria-label="Close details" onClick={()=>setSelected(null)}><X size={17}/></button></div><div className="lp-person"><span className="lp-avatar large">{request.name.split(" ").map(x=>x[0]).join("").slice(0,2)}</span><span><b>{request.name}</b><small>{request.code}</small><small>{request.team}　|　{request.department}</small></span><Status value={request.status}/></div><div className="lp-detail-list"><p><CalendarDays/>Date <b>{prettyDate(request.date,{day:"numeric",month:"short",year:"numeric"})} ({dayName(request.date)})</b></p><p><Clock3/>Requested Time <b>{request.start} – {request.end}</b></p><p><Clock3/>Duration <b>{request.duration} hours</b></p><p><ClipboardList/>Reason <b>{request.reason}<small>{request.details}</small></b></p><p><CalendarDays/>Applied On <b>{prettyDate(request.applied)}</b></p></div><h3>Employee Permission Summary (This Month)</h3><div className="lp-progress"><i style={{width:`${request.used/request.limit*100}%`}}/></div><small>{request.available} hours remaining <b>{request.used} / {request.limit} hours used</b></small><div className="lp-availability"><CheckCircle2/><span><b>Team Availability</b><small>{request.teamAvailable}</small></span></div>{isAdmin&&active==="Approval"&&<><label>Manager Comments<textarea value={comment} onChange={e=>setComment(e.target.value)} placeholder="Write a comment…"/></label><div className="lp-decision-actions"><button className="lp-button reject" onClick={()=>decide("Rejected")}><X size={16}/> Reject</button><button className="lp-button changes" onClick={()=>decide("Changes Requested")}>Request Changes</button><button className="lp-button approve" onClick={()=>decide("Approved")}><Check size={16}/> Approve</button></div></>}</aside>}</div>
-  {modal==="Apply for Permission"&&<Modal title="New Permission Request" close={()=>setModal(null)}><form className="lp-form" onSubmit={submit}><div className="lp-inline-fields"><label>Date *<input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})} required/></label><label>Start Time *<input type="time" value={form.start} onChange={e=>setForm({...form,start:e.target.value})} required/></label><label>End Time *<input type="time" value={form.end} onChange={e=>setForm({...form,end:e.target.value})} required/></label></div><label>Duration<input readOnly value={`${duration} hours`}/></label><label>Reason *<select value={form.reason} onChange={e=>setForm({...form,reason:e.target.value})}><option>Doctor appointment</option><option>Personal work</option><option>Bank work</option><option>School meeting</option><option>Other</option></select></label><label>Additional Details (Optional)<textarea value={form.details} onChange={e=>setForm({...form,details:e.target.value})} placeholder="Add any details…"/></label><div className="lp-modal-actions"><button type="button" className="lp-button lp-button-outline" onClick={()=>setModal(null)}>Cancel</button><button className="lp-button"><Send size={15}/> Submit Request</button></div></form></Modal>}
- </div>;
-}export default function LeavePermission(){let user={};try{user=JSON.parse(localStorage.getItem("lernevo_user")||localStorage.getItem("user")||"{}")}catch{}const role=String(user.role||user.user_role||localStorage.getItem("role")||"SUPER_ADMIN").toUpperCase();const isAdmin=["SUPER_ADMIN","ADMIN"].includes(role);const [tab,setTab]=useState("Holiday Sets");const [sets,setSets]=useState(INITIAL_SETS);const [selected,setSelected]=useState(1);const [assignments,setAssignments]=useState(INITIAL_ASSIGNMENTS);const [requests,setRequests]=useState(INITIAL_REQUESTS);const [modal,setModal]=useState(null);return <main className="lp-page"><div className="lp-breadcrumb"> <span></span> <b></b></div><header className="lp-page-heading"><div><h1>Leave and Permissions</h1><p>Manage holiday calendars, leave requests and short-duration permissions.</p></div></header><nav className="lp-tabs" role="tablist" aria-label="Leave and permissions">{TABS.map((t,i)=><button key={t} role="tab" aria-selected={tab===t} onClick={()=>setTab(t)}><span>{t==="Permissions"?<Clock3 size={16}/>:<CalendarDays size={16}/>}</span>{t}</button>)}</nav>{tab==="Holiday Sets"&&<HolidaySets sets={sets} setSets={setSets} selected={selected} setSelected={setSelected} modal={modal} setModal={setModal} assignments={assignments} setAssignments={setAssignments}/ >}{tab==="Holiday Calendar"&&<HolidayCalendar sets={sets}/ >}{tab==="Permissions"&&<PermissionView isAdmin={isAdmin} user={user} requests={requests} setRequests={setRequests} modal={modal} setModal={setModal}/>}</main>}
+
+function HolidaySets({ data, post, busy }) {
+  const [chosenId, setChosenId] = useState(null);
+  const [query, setQuery] = useState("");
+  const [holidayQuery, setHolidayQuery] = useState("");
+  const [sub, setSub] = useState("Holidays");
+  const [picked, setPicked] = useState([]);
+  const [modal, setModal] = useState(null);
+  const set = data.sets.find((s) => s.id === chosenId) || data.sets[0];
+  const assigned = data.assignments.filter((a) => a.setId === set?.id);
+  const holidays = (set?.holidays || []).filter((h) => `${h.name} ${h.scope}`.toLowerCase().includes(holidayQuery.toLowerCase()));
+  const close = () => setModal(null);
+  const save = async (action, fields) => { if (await post(action, fields, "Saved.")) close(); };
+  const blankSet = { name: "", country: "", region: "", year: new Date().getFullYear(), description: "" };
+
+  return <div className="lp-holiday-grid">
+    <section className="lp-card lp-set-list">
+      <div className="lp-card-heading"><div><h2>Holiday Sets</h2><p>Manage holiday sets for different countries, regions or offices.</p></div></div>
+      <div className="lp-filter-row"><label className="lp-search"><Search size={15} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search holiday sets…" /></label></div>
+      <div className="lp-set-items">{data.sets.filter((s) => `${s.name} ${s.country} ${s.region}`.toLowerCase().includes(query.toLowerCase())).map((s) => <button key={s.id} className={`lp-set-item ${s.id === set?.id ? "chosen" : ""}`} onClick={() => { setChosenId(s.id); setPicked([]); }}><span className="lp-flag">{flag(s.country)}</span><span className="lp-set-copy"><b>{s.name}</b><small>{[s.region, s.country, s.year].filter(Boolean).join(" · ")}</small></span><span className="lp-count">{s.holidays.length} holidays</span><ChevronRight size={14} /></button>)}</div>
+      <button className="lp-button lp-button-outline lp-full" onClick={() => setModal({ kind: "set", initial: blankSet })}><Plus size={16} /> Create Holiday Set</button>
+    </section>
+
+    <section className="lp-card lp-set-detail">
+      {!set ? <p className="lp-muted">No holiday sets yet. Create one to add holidays.</p> : <>
+        <div className="lp-card-heading"><div className="lp-set-title"><span className="lp-flag big">{flag(set.country)}</span><span><h2>{set.name}</h2><p>{set.description}</p></span></div><div className="lp-actions">
+          <button className="lp-button lp-button-outline" onClick={() => setModal({ kind: "set", initial: set })}><Pencil size={14} /> Edit</button>
+          <button className="lp-button lp-button-outline" onClick={() => setModal({ kind: "holiday", initial: { name: "", date: `${set.year}-01-01`, scope: set.region || set.country, type: "National" } })}><Plus size={15} /> Add Holiday</button>
+          <button className="lp-button" disabled={!set.holidays.length} onClick={() => setModal({ kind: "assign" })}><Send size={14} /> Assign Holidays</button>
+          <button className="lp-icon-action danger" title="Delete holiday set" onClick={() => window.confirm(`Delete ${set.name} and its assignments?`) && post("delete_set", { id: set.id }, "Holiday set deleted.")}><Trash2 size={15} /></button>
+        </div></div>
+        <div className="lp-set-stats"><div><CalendarDays /><b>{set.holidays.length}</b><small>Total Holidays</small></div><div><Users /><b>{assigned.filter((a) => a.type === "Team").length}</b><small>Teams Assigned</small></div><div><UserRound /><b>{assigned.filter((a) => a.type === "Individual").length}</b><small>Employees Assigned</small></div></div>
+        <div className="lp-subtabs">{[["Holidays", set.holidays.length], ["Assigned To", assigned.length]].map(([t, n]) => <button key={t} className={sub === t ? "active" : ""} onClick={() => setSub(t)}>{t} ({n})</button>)}</div>
+        {sub === "Holidays" ? <>
+          <div className="lp-filter-row"><label className="lp-search"><Search size={15} /><input value={holidayQuery} onChange={(e) => setHolidayQuery(e.target.value)} placeholder="Search holidays…" /></label></div>
+          <div className="lp-table-wrap"><table><thead><tr><th /><th>Date</th><th>Day</th><th>Holiday Name</th><th>Scope</th><th>Type</th><th>Actions</th></tr></thead><tbody>
+            {holidays.map((h) => <tr key={h.id}><td><input type="checkbox" aria-label={`Select ${h.name}`} checked={picked.includes(h.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, h.id] : picked.filter((i) => i !== h.id))} /></td><td>{prettyDate(h.date)}</td><td>{dayName(h.date)}</td><td><b>{h.name}</b></td><td>{h.scope}</td><td><span className={`lp-pill ${h.type.toLowerCase()}`}>{h.type}</span></td><td><button className="lp-icon-action" title="Edit holiday" onClick={() => setModal({ kind: "holiday", initial: h })}><Pencil size={14} /></button><button className="lp-icon-action danger" title="Delete holiday" onClick={() => window.confirm(`Delete ${h.name}?`) && post("delete_holiday", { id: h.id }, "Holiday deleted.")}><Trash2 size={14} /></button></td></tr>)}
+            {!holidays.length && <tr><td colSpan="7" className="lp-muted">No holidays.</td></tr>}
+          </tbody></table></div>
+        </> : <div className="lp-table-wrap"><table><thead><tr><th>Assigned to</th><th>Type</th><th>Holidays</th><th>Valid</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+          {assigned.map((a) => <tr key={a.id}><td><b>{a.to}</b><small className="lp-block">{a.note}</small></td><td>{a.type}</td><td>{a.entireSet ? "Entire set" : a.holidays}</td><td>{prettyDate(a.from)} – {prettyDate(a.until)}</td><td><Status value={a.status} /></td><td><button className="lp-icon-action danger" title="Remove assignment" onClick={() => window.confirm(`Remove assignment for ${a.to}?`) && post("remove_assignment", { id: a.id }, "Assignment removed.")}><Trash2 size={14} /></button></td></tr>)}
+          {!assigned.length && <tr><td colSpan="6" className="lp-muted">Not assigned to anyone.</td></tr>}
+        </tbody></table></div>}
+      </>}
+    </section>
+
+    {modal?.kind === "set" && <Modal title={modal.initial.id ? "Edit Holiday Set" : "Create Holiday Set"} close={close}><Form busy={busy} close={close} initial={modal.initial} submit={(v) => save("save_set", v)} fields={[["name", "Holiday set name", "text", null, true], ["country", "Country"], ["region", "Region / State"], ["year", "Year", "number", null, true], ["description", "Description", "textarea"]]} /></Modal>}
+    {modal?.kind === "holiday" && <Modal title={modal.initial.id ? "Edit Holiday" : "Add Holiday"} close={close}><Form busy={busy} close={close} initial={modal.initial} submit={(v) => save("save_holiday", { ...v, setId: set.id })} fields={[["name", "Holiday name", "text", null, true], ["date", "Date", "date", null, true], ["scope", "Scope"], ["type", "Type", "select", ["National", "Regional", "Company"].map((x) => [x, x])]]} /></Modal>}
+    {modal?.kind === "assign" && <Modal title="Assign Holidays" close={close}><AssignForm data={data} set={set} picked={picked} busy={busy} close={close} submit={(v) => save("assign", v)} /></Modal>}
+  </div>;
+}
+
+function AssignForm({ data, set, picked, busy, close, submit }) {
+  const [v, setV] = useState({ type: "Team", target: "", entireSet: !picked.length, from: `${set.year}-01-01`, until: `${set.year}-12-31`, note: "" });
+  const targets = v.type === "Team" ? data.teams : data.employees;
+  return <form className="lp-form" onSubmit={(e) => { e.preventDefault(); submit({ ...v, setId: set.id, holidayIds: picked }); }}>
+    <fieldset><legend>Assign to *</legend>{["Team", "Individual"].map((t) => <label className="lp-radio" key={t}><input type="radio" name="assignTo" checked={v.type === t} onChange={() => setV({ ...v, type: t, target: "" })} /> {t === "Team" ? "Team" : "Individual Employee"}</label>)}</fieldset>
+    <label>Select {v.type}<select required value={v.target} onChange={(e) => setV({ ...v, target: e.target.value })}><option value="">Choose…</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+    <fieldset><legend>Apply for *</legend>
+      <label className="lp-radio"><input type="radio" name="apply" checked={!v.entireSet} disabled={!picked.length} onChange={() => setV({ ...v, entireSet: false })} /> Selected holidays ({picked.length})</label>
+      <label className="lp-radio"><input type="radio" name="apply" checked={v.entireSet} onChange={() => setV({ ...v, entireSet: true })} /> Entire holiday set</label>
+    </fieldset>
+    <div className="lp-inline-fields"><label>Valid From<input type="date" required value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })} /></label><label>To<input type="date" required value={v.until} onChange={(e) => setV({ ...v, until: e.target.value })} /></label></div>
+    <label>Note (optional)<textarea value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></label>
+    <div className="lp-modal-actions"><button type="button" className="lp-button lp-button-outline" onClick={close}>Cancel</button><button className="lp-button" disabled={busy}><Send size={15} /> Assign</button></div>
+  </form>;
+}
+
+function HolidayCalendar({ sets }) {
+  const today = new Date();
+  const [cursor, setCursor] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const [view, setView] = useState("Month");
+  const [setFilter, setSetFilter] = useState("all");
+  const [selected, setSelected] = useState(key(today));
+  const all = sets.flatMap((s) => s.holidays.map((h) => ({ ...h, setId: String(s.id), set: s.name })));
+  const filtered = all.filter((h) => setFilter === "all" || h.setId === setFilter);
+  const step = view === "Month" ? 1 : view === "Quarter" ? 3 : 12;
+  const first = Math.floor(cursor.getMonth() / step) * step;
+  const months = Array.from({ length: step }, (_, i) => new Date(cursor.getFullYear(), first + i, 1));
+  const move = (n) => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + n * step, 1));
+  const title = view === "Month" ? cursor.toLocaleString("en-US", { month: "long", year: "numeric" }) : view === "Quarter" ? `Q${first / 3 + 1} ${cursor.getFullYear()}` : String(cursor.getFullYear());
+
+  return <div className="lp-calendar-layout">
+    <aside className="lp-card lp-calendar-filters"><h2>Filters</h2>
+      <label>Holiday Set<select value={setFilter} onChange={(e) => setSetFilter(e.target.value)}><option value="all">All Holiday Sets</option>{sets.map((s) => <option key={s.id} value={String(s.id)}>{s.name} ({s.year})</option>)}</select></label>
+      <label>View</label><div className="lp-view-toggle">{["Month", "Quarter", "Year"].map((x) => <button key={x} className={view === x ? "active" : ""} onClick={() => setView(x)}>{x}</button>)}</div>
+    </aside>
+    <section className="lp-card lp-calendar">
+      <div className="lp-calendar-head"><h2>{title}</h2><div><button className="lp-button lp-button-outline" onClick={() => { setCursor(new Date(today.getFullYear(), today.getMonth(), 1)); setSelected(key(today)); }}>Today</button><button className="lp-icon-button" aria-label="Previous" onClick={() => move(-1)}><ChevronLeft size={16} /></button><button className="lp-icon-button" aria-label="Next" onClick={() => move(1)}><ChevronRight size={16} /></button></div></div>
+      {months.map((m) => <div key={key(m)}>
+        {step > 1 && <h3>{m.toLocaleString("en-US", { month: "long" })}</h3>}
+        <div className="lp-calendar-grid">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => <b className="lp-weekday" key={d}>{d}</b>)}
+          {Array.from({ length: 42 }, (_, i) => new Date(m.getFullYear(), m.getMonth(), i - m.getDay() + 1)).map((d) => <button key={key(d)} onClick={() => setSelected(key(d))} className={`lp-day ${d.getMonth() !== m.getMonth() ? "muted" : ""} ${selected === key(d) ? "selected" : ""}`}><span>{d.getDate()}</span>{filtered.filter((h) => h.date === key(d)).slice(0, 1).map((h) => <i key={h.id} className="lp-marker">{h.name}</i>)}</button>)}
+        </div>
+      </div>)}
+    </section>
+    <aside className="lp-card lp-day-detail"><h3>Holidays on {prettyDate(selected)}</h3>
+      {filtered.filter((h) => h.date === selected).map((h) => <div className="lp-holiday-detail" key={h.id}><i /><span><b>{h.name}</b><small>{h.set}</small></span><em>{h.type}</em></div>)}
+      {!filtered.some((h) => h.date === selected) && <p className="lp-muted">No holidays on this date.</p>}
+    </aside>
+  </div>;
+}
+
+function Permissions({ data, post, busy }) {
+  const { requests, limit } = data;
+  const [active, setActive] = useState(data.isApprover ? "Approval" : "My Requests");
+  const [filters, setFilters] = useState({ q: "", team: "", department: "", status: "", from: "", to: "" });
+  const [selectedId, setSelectedId] = useState(null);
+  const [comment, setComment] = useState("");
+  const [form, setForm] = useState(null);
+  const set = (k) => (e) => setFilters({ ...filters, [k]: e.target.value });
+  const tabs = ["My Requests", ...(data.isApprover ? ["Approval"] : []), "Approved", "Rejected"];
+  const rows = requests.filter((r) => (active === "My Requests" ? r.mine : active === "Approval" ? r.status === "Pending" && r.canDecide : r.status === active)
+    && (!filters.team || r.team === filters.team) && (!filters.department || r.department === filters.department) && (!filters.status || r.status === filters.status)
+    && (!filters.from || r.date >= filters.from) && (!filters.to || r.date <= filters.to) && `${r.name} ${r.reason} ${r.team}`.toLowerCase().includes(filters.q.toLowerCase()));
+  const request = requests.find((r) => r.id === selectedId);
+  const thisMonth = requests.filter((r) => r.date.startsWith(key(new Date()).slice(0, 7)));
+  const count = (s) => thisMonth.filter((r) => r.status === s).length;
+  const decide = async (status) => { if (await post("decide", { id: request.id, status, comment }, `${status}.`)) setSelectedId(null); };
+  const blank = { date: key(new Date()), start: "", end: "", reason: data.reasons[0], details: "" };
+  const unique = (field) => [...new Set(requests.map((r) => r[field]))];
+
+  return <div className="lp-permissions">
+    <div className="lp-permission-toolbar"><div className="lp-internal-tabs" role="tablist">{tabs.map((t) => <button key={t} role="tab" aria-selected={active === t} onClick={() => setActive(t)}>{t}{t === "Approval" && <b>{requests.filter((r) => r.status === "Pending" && r.canDecide).length}</b>}</button>)}</div>
+      {data.isHr && <button className="lp-button lp-button-outline" onClick={() => setForm({ kind: "limit" })}>Monthly limit: {limit} hrs</button>}
+      <button className="lp-button" onClick={() => setForm({ kind: "apply", initial: blank })}><Plus size={15} /> New Permission Request</button></div>
+    <div className="lp-summary-grid">{[[Clock3, "Pending Approval", count("Pending"), "amber"], [CheckCircle2, "Approved", count("Approved"), "green"], [XCircle, "Rejected", count("Rejected"), "red"], [ClipboardList, "Total Requests", thisMonth.length, "blue"]].map(([Icon, label, value, color]) => <article className="lp-summary-card" key={label}><span className={`lp-summary-icon ${color}`}><Icon size={21} /></span><div><small>{label}</small><b>{value}</b><em>This month</em></div></article>)}</div>
+    <div className={`lp-permission-workspace ${request ? "has-details" : ""}`}>
+      <section className="lp-card lp-permission-list">
+        <div className="lp-filter-row lp-permission-filters">
+          {[["department", "Department"], ["team", "Team"], ["status", "Status"]].map(([k, label]) => <label key={k}>{label}<select value={filters[k]} onChange={set(k)}><option value="">All</option>{unique(k).map((x) => <option key={x}>{x}</option>)}</select></label>)}
+          <label>Date Range<div className="lp-date-range"><input type="date" aria-label="From date" value={filters.from} onChange={set("from")} /><span>–</span><input type="date" aria-label="To date" value={filters.to} onChange={set("to")} /></div></label>
+        </div>
+        <label className="lp-search lp-permission-search"><Search size={16} /><input value={filters.q} onChange={set("q")} placeholder="Search by employee name, reason or keyword…" /></label>
+        <div className="lp-table-wrap"><table><thead><tr><th>Employee</th><th>Department / Team</th><th>Date</th><th>Time</th><th>Duration</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+          {rows.map((r) => <tr key={r.id}><td><span className="lp-avatar">{initials(r.name)}</span><b>{r.name}</b><small className="lp-block">{r.code}</small></td><td><b>{r.department}</b><small className="lp-block">{r.team}</small></td><td>{prettyDate(r.date)} ({dayName(r.date)})</td><td>{r.start} – {r.end}</td><td>{r.duration} hrs</td><td>{r.reason}</td><td><Status value={r.status} /></td><td><button className="lp-button lp-button-outline small" onClick={() => { setSelectedId(r.id); setComment(r.comment); }}>View</button></td></tr>)}
+          {!rows.length && <tr><td colSpan="8" className="lp-muted">No requests.</td></tr>}
+        </tbody></table></div>
+        <div className="lp-table-footer">{rows.length} request(s)</div>
+      </section>
+      {request && <aside className="lp-card lp-request-details">
+        <div className="lp-card-heading"><h2>Permission Request Details</h2><button className="lp-close" aria-label="Close details" onClick={() => setSelectedId(null)}><X size={17} /></button></div>
+        <div className="lp-person"><span className="lp-avatar large">{initials(request.name)}</span><span><b>{request.name}</b><small>{request.code}</small><small>{request.team} | {request.department}</small></span><Status value={request.status} /></div>
+        <div className="lp-detail-list"><p><CalendarDays />Date <b>{prettyDate(request.date)} ({dayName(request.date)})</b></p><p><Clock3 />Requested Time <b>{request.start} – {request.end}</b></p><p><Clock3 />Duration <b>{request.duration} hours</b></p><p><ClipboardList />Reason <b>{request.reason}<small>{request.details}</small></b></p><p><CalendarDays />Applied On <b>{prettyDate(request.applied)}</b></p>{request.approver && <p><UserRound />Reviewed by <b>{request.approver}<small>{request.comment}</small></b></p>}</div>
+        <h3>Permission used in that month</h3><div className="lp-progress"><i style={{ width: `${Math.min(100, request.used / limit * 100)}%` }} /></div><small>{Math.max(0, limit - request.used)} hours remaining <b>{request.used} / {limit} hours used</b></small>
+        {request.teamAvailable && <div className="lp-availability"><CheckCircle2 /><span><b>Team Availability</b><small>{request.teamAvailable}</small></span></div>}
+        {request.canDecide && request.status === "Pending" && <><label>Manager Comments<textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write a comment…" /></label><div className="lp-decision-actions"><button className="lp-button reject" disabled={busy} onClick={() => decide("Rejected")}><X size={16} /> Reject</button><button className="lp-button changes" disabled={busy} onClick={() => decide("Changes Requested")}>Request Changes</button><button className="lp-button approve" disabled={busy} onClick={() => decide("Approved")}><Check size={16} /> Approve</button></div></>}
+        {request.mine && ["Pending", "Changes Requested"].includes(request.status) && <div className="lp-decision-actions"><button className="lp-button lp-button-outline" onClick={() => setForm({ kind: "apply", initial: request })}><Pencil size={14} /> Edit</button><button className="lp-button reject" disabled={busy} onClick={async () => window.confirm("Cancel this request?") && await post("cancel", { id: request.id }, "Request cancelled.") && setSelectedId(null)}><Trash2 size={14} /> Cancel request</button></div>}
+      </aside>}
+    </div>
+    {form?.kind === "apply" && <Modal title={form.initial.id ? "Edit Permission Request" : "New Permission Request"} close={() => setForm(null)}><Form busy={busy} label="Submit Request" close={() => setForm(null)} initial={form.initial} submit={async (v) => { if (await post("apply", v, "Request submitted.")) { setForm(null); setActive("My Requests"); } }} fields={[["date", "Date *", "date", null, true], ["start", "Start Time *", "time", null, true], ["end", "End Time *", "time", null, true], ["reason", "Reason *", "select", data.reasons.map((x) => [x, x])], ["details", "Additional Details (Optional)", "textarea"]]} /></Modal>}
+    {form?.kind === "limit" && <Modal title="Monthly permission limit" close={() => setForm(null)}><Form busy={busy} close={() => setForm(null)} initial={{ limit }} submit={async (v) => { if (await post("set_limit", v, "Limit saved.")) setForm(null); }} fields={[["limit", "Hours per employee per month", "number", null, true]]} /></Modal>}
+  </div>;
+}
+
+export default function LeavePermission() {
+  const [data, setData] = useState(null);
+  const [tab, setTab] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const notify = (m) => { setNotice(m); setTimeout(() => setNotice(""), 5000); };
+  useEffect(() => { api.get("leave-permission/").then((r) => setData(r.data)).catch((e) => notify(errorText(e))); }, []);
+  const post = async (action, fields, done) => {
+    setBusy(true);
+    try { setData((await api.post("leave-permission/", { ...fields, action })).data); notify(done); return true; }
+    catch (e) { notify(errorText(e)); return false; }
+    finally { setBusy(false); }
+  };
+  const toast = notice && <div role="status" style={{ position: "fixed", right: 24, bottom: 90, zIndex: 3000, background: "#1e293b", color: "#fff", padding: "12px 18px", borderRadius: 10 }}>{notice}</div>;
+  if (!data) return <main className="lp-page"><p>Loading…</p>{toast}</main>;
+  const tabs = [...(data.isHr ? ["Holiday Sets"] : []), "Holiday Calendar", "Permissions"];
+  const current = tab || tabs[0];
+  return <main className="lp-page">
+    <header className="lp-page-heading"><div><h1>Leave and Permissions</h1><p>Manage holiday calendars and short-duration permissions.</p></div></header>
+    <nav className="lp-tabs" role="tablist" aria-label="Leave and permissions">{tabs.map((t) => <button key={t} role="tab" aria-selected={current === t} onClick={() => setTab(t)}><span>{t === "Permissions" ? <Clock3 size={16} /> : <CalendarDays size={16} />}</span>{t}</button>)}</nav>
+    {current === "Holiday Sets" && <HolidaySets data={data} post={post} busy={busy} />}
+    {current === "Holiday Calendar" && <HolidayCalendar sets={data.sets} />}
+    {current === "Permissions" && <Permissions data={data} post={post} busy={busy} />}
+    {toast}
+  </main>;
+}

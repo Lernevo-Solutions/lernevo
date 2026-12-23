@@ -2,31 +2,16 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, BriefcaseBusiness, CalendarDays, Clock3, Coins, FileText, Layers, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import "./PayslipTypes.css";
 
-const makeItem = (id, name, type = "fixed", amount = 0, extra = {}) => ({ id, name, type, amount, percent: 0, baseId: "basic", quantity: 1, rate: 0, ...extra });
-const makeConfig = (id, title, description, icon, earnings, deductions, example) => ({ id, title, description, icon, earnings, deductions, example });
-const templateDefaults = [
-  makeConfig("fixed", "Fixed Pay", "A structured monthly salary with configurable allowances.", BriefcaseBusiness, [makeItem("basic", "Basic Salary", "fixed", 30000), makeItem("hra", "House Rent Allowance (HRA)", "percent", 0, { percent: 40 }), makeItem("conveyance", "Conveyance Allowance", "fixed", 3200), makeItem("special", "Special Allowance", "fixed", 5000), makeItem("other", "Other Allowance", "fixed", 2000)], [makeItem("pf", "Employee PF", "percent", 0, { percent: 12 }), makeItem("pt", "Professional Tax", "fixed", 200), makeItem("tds", "Income Tax (TDS)", "fixed", 2500), makeItem("other-deduction", "Other Deduction", "fixed", 500)], "Monthly salary components"),
-  makeConfig("monthly", "Monthly Pay", "Monthly base pay with recurring allowances and deductions.", CalendarDays, [makeItem("basic", "Monthly Basic Salary", "fixed", 36000), makeItem("allowance", "Monthly Allowances", "fixed", 6500), makeItem("bonus", "Monthly Incentive", "fixed", 1500)], [makeItem("pf", "Employee PF", "percent", 0, { percent: 12 }), makeItem("pt", "Professional Tax", "fixed", 200)], "Monthly amount as entered"),
-  makeConfig("hourly", "Hourly Pay", "Pay based on approved regular and overtime hours.", Clock3, [makeItem("regular", "Regular Pay", "quantity", 0, { quantity: 160, rate: 250 }), makeItem("overtime", "Overtime Pay", "quantity", 0, { quantity: 8, rate: 375 }), makeItem("other", "Other Earnings", "fixed", 1200)], [makeItem("pf", "Employee PF", "percent", 0, { percent: 12, baseId: "regular" }), makeItem("tax", "Professional Tax", "fixed", 200)], "Approved hours × applicable rate"),
-  makeConfig("daily", "Daily Wage", "Daily rate multiplied by payable days, plus eligible allowances.", CalendarDays, [makeItem("wages", "Gross Wages", "quantity", 0, { quantity: 22, rate: 1600 }), makeItem("allowance", "Meal Allowance", "fixed", 1200)], [makeItem("tax", "Professional Tax", "fixed", 200), makeItem("advance", "Wage Advance", "fixed", 1000)], "Daily wage rate × payable days"),
-  makeConfig("weekly", "Weekly Pay", "Weekly base pay and allowances for the selected pay period.", CalendarDays, [makeItem("basic", "Weekly Basic Pay", "fixed", 12000), makeItem("allowance", "Weekly Allowances", "fixed", 1500)], [makeItem("deduction", "Weekly Deductions", "fixed", 650)], "Weekly pay components"),
-  makeConfig("project", "Project Based", "Approved project and milestone payments with applicable deductions.", Layers, [makeItem("project", "Project Payment", "fixed", 42000), makeItem("milestone", "Milestone Payment", "fixed", 10000), makeItem("additional", "Approved Additional Payment", "fixed", 2500)], [makeItem("withholding", "Project Withholding", "percent", 0, { percent: 5, baseId: "project" }), makeItem("advance", "Payment Advance", "fixed", 2000)], "Approved project payments"),
-  makeConfig("commission", "Commission Based", "Commission calculated from eligible sales, with optional base pay.", Coins, [makeItem("basic", "Base Salary", "fixed", 18000), makeItem("commission", "Sales Commission", "percent", 0, { percent: 5, baseId: "", baseName: "Eligible Sales", baseValue: 200000 }), makeItem("bonus", "Additional Earnings", "fixed", 2500)], [makeItem("pf", "Employee PF", "percent", 0, { percent: 12, baseId: "basic" }), makeItem("tax", "Professional Tax", "fixed", 200)], "Eligible sales × commission rate"),
-  makeConfig("internship", "Internship", "Monthly stipend with payable day adjustments and approved allowances.", BriefcaseBusiness, [makeItem("stipend", "Monthly Stipend", "quantity", 0, { quantity: 20, rate: 900 }), makeItem("allowance", "Intern Allowance", "fixed", 1000)], [makeItem("advance", "Stipend Advance", "fixed", 1000)], "Payable days × daily stipend"),
-  makeConfig("custom", "Custom Template", "Build a configurable template from fixed, percentage, or quantity based components.", FileText, [makeItem("basic", "Custom Earning", "fixed", 30000), makeItem("allowance", "Additional Earning", "fixed", 3000)], [makeItem("deduction", "Custom Deduction", "fixed", 500)], "User configured calculation rules"),
-];
+const makeItem = (id, name) => ({ id, name, type: "fixed", amount: 0, percent: 0, baseId: "", quantity: 0, rate: 0 });
+const ICONS = [BriefcaseBusiness, CalendarDays, Clock3, Coins, Layers, FileText];
 
 const currency = (value) => `₹${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
-const clone = (value) => {
-  const copy = JSON.parse(JSON.stringify(value));
-  // Lucide icons are React component objects; JSON cloning strips their render method.
-  if (value && value.icon) copy.icon = value.icon;
-  return copy;
-};
-const evaluate = (item, allItems) => {
+const clone = (value) => JSON.parse(JSON.stringify(value));
+export const evaluate = (item, allItems, seen = []) => {
   if (item.type === "percent") {
     const base = allItems.find((candidate) => candidate.id === item.baseId);
-    const baseAmount = base ? evaluate(base, allItems) : Number(item.baseValue || 0);
+    if (base && (base.id === item.id || seen.includes(base.id))) return 0;
+    const baseAmount = base ? evaluate(base, allItems, [...seen, item.id]) : Number(item.baseValue || 0);
     return (baseAmount * Number(item.percent || 0)) / 100;
   }
   if (item.type === "quantity") return Number(item.quantity || 0) * Number(item.rate || 0);
@@ -43,8 +28,7 @@ const exampleLabel = (item, allItems) => {
   return currency(item.amount);
 };
 
-export default function PayslipTypes({ onBack, onNotice }) {
-  const [configs, setConfigs] = useState(() => Object.fromEntries(templateDefaults.map((config) => [config.id, clone(config)])));
+export default function PayslipTypes({ templates, onBack, onSave }) {
   const [activeId, setActiveId] = useState(null);
   const [tab, setTab] = useState("preview");
   const [draft, setDraft] = useState(null);
@@ -52,7 +36,7 @@ export default function PayslipTypes({ onBack, onNotice }) {
   const [rowDraft, setRowDraft] = useState(null);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
-  const active = activeId ? configs[activeId] : null;
+  const active = templates.find((config) => config.id === activeId);
   const totals = useMemo(() => {
     if (!draft) return { earnings: 0, deductions: 0, net: 0 };
     const earnings = draft.earnings.reduce((sum, item) => sum + evaluate(item, draft.earnings), 0);
@@ -70,7 +54,7 @@ export default function PayslipTypes({ onBack, onNotice }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeId, dirty]);
 
-  const openTemplate = (id) => { setActiveId(id); setDraft(clone(configs[id])); setTab("preview"); setEditing(null); setError(""); setDirty(false); };
+  const openTemplate = (id) => { setActiveId(id); setDraft(clone(templates.find((config) => config.id === id))); setTab("preview"); setEditing(null); setError(""); setDirty(false); };
   const closeTemplate = (discard = false) => {
     if (dirty && !discard && !window.confirm("Discard your unsaved template edits?")) return;
     setActiveId(null); setDraft(null); setEditing(null); setRowDraft(null); setError(""); setDirty(false);
@@ -103,37 +87,33 @@ export default function PayslipTypes({ onBack, onNotice }) {
     if (!window.confirm(`Remove ${item.name} from this template?`)) return;
     setDraft((current) => ({ ...current, [section]: current[section].filter((row) => row.id !== item.id) })); setDirty(true);
   };
-  const saveTemplate = () => {
+  const saveTemplate = async () => {
     const all = [...draft.earnings, ...draft.deductions];
     const invalidReference = all.find((item) => item.type === "percent" && item.baseId && !draft.earnings.some((earning) => earning.id === item.baseId));
     if (invalidReference) { setError(`${invalidReference.name} refers to a missing earning component.`); return; }
     const earningsById = Object.fromEntries(draft.earnings.map((item) => [item.id, item]));
     const hasCycle = (id, seen = new Set()) => { const item = earningsById[id]; if (!item || item.type !== "percent" || !item.baseId) return false; if (seen.has(id) || seen.has(item.baseId)) return true; const next = new Set(seen); next.add(id); return hasCycle(item.baseId, next); };
     if (draft.earnings.some((item) => hasCycle(item.id))) { setError("Calculation rules cannot refer to each other in a circular loop."); return; }
-    setConfigs((current) => ({ ...current, [draft.id]: clone(draft) })); setDirty(false); setError("");
-    onNotice(`${draft.title} was saved for this session. Template changes are not connected to database persistence.`);
+    if (await onSave(draft)) { setDirty(false); setError(""); }
   };
 
   return <section className="pt-page" aria-label="Payslip types">
-    <div className="pt-page-top"><button className="pt-back" onClick={onBack}><ArrowLeft size={16}/>Back to Payslips</button><span className="pt-session-note">Template configuration · changes are session only</span></div>
+    <div className="pt-page-top"><button className="pt-back" onClick={onBack}><ArrowLeft size={16}/>Back to Payslips</button><span className="pt-session-note">Template configuration</span></div>
     <div className="pt-title"><span className="pay-eyebrow">HR OPERATIONS</span><h2>Payslip Types</h2><p>Manage payslip templates for different payment structures.</p></div>
-    <div className="pt-grid">{templateDefaults.map((item) => {
-      const Icon = item.icon; const config = configs[item.id]; const count = config.earnings.length + config.deductions.length;
+    <div className="pt-grid">{templates.map((config, index) => {
+      const item = config; const Icon = ICONS[index % ICONS.length]; const count = config.earnings.length + config.deductions.length;
       return <article key={item.id} className="pt-card" tabIndex="0" aria-label={`Open ${config.title} template`} onClick={() => openTemplate(item.id)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openTemplate(item.id); } }}><span className="pt-card-icon"><Icon size={19}/></span><h3>{config.title}</h3><p>{config.description}</p><span className="pt-components">{count} components</span><button className="pt-view" onClick={(event) => { event.stopPropagation(); openTemplate(item.id); }}>View Template</button></article>;
     })}</div>
 
     {active && draft && <div className="pt-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) closeTemplate(); }}><section className="pt-modal" role="dialog" aria-modal="true" aria-labelledby="pt-modal-title" onMouseDown={(event) => event.stopPropagation()}>
-      <header className="pt-modal-head"><div className="pt-modal-identity"><span className="pt-card-icon"><active.icon size={20}/></span><div><h2 id="pt-modal-title">{draft.title}</h2><p>{draft.description}</p></div></div><button className="pt-close" aria-label="Close template" onClick={() => closeTemplate()}><X size={19}/></button></header>
+      <header className="pt-modal-head"><div className="pt-modal-identity"><span className="pt-card-icon"><FileText size={20}/></span><div><h2 id="pt-modal-title">{draft.title}</h2><p>{draft.description}</p></div></div><button className="pt-close" aria-label="Close template" onClick={() => closeTemplate()}><X size={19}/></button></header>
       <div className="pt-tabs" role="tablist" aria-label="Template information"><button role="tab" aria-selected={tab === "preview"} className={tab === "preview" ? "is-active" : ""} onClick={() => setTab("preview")}>Template Preview</button><button role="tab" aria-selected={tab === "details"} className={tab === "details" ? "is-active" : ""} onClick={() => setTab("details")}>Calculation Details</button></div>
       <div className="pt-modal-content">
         {tab === "preview" ? <>
-          <div className="pt-sample-banner"><FileText size={15}/><span>Illustrative sample data · not an employee payroll record</span></div>
-          <div className="pt-employee"><strong>Sample employee</strong><div><span>Employee Name<b>John Doe</b></span><span>Employee ID<b>EMP001</b></span><span>Department<b>Engineering</b></span><span>Designation<b>Software Developer</b></span><span>Pay Period<b>October 2026</b></span></div></div>
           <div className="pt-ledger-grid"><Ledger title="Earnings" tone="earning" items={draft.earnings} allEarnings={draft.earnings} editing={editing} rowDraft={rowDraft} error={error} setRowDraft={setRowDraft} startEdit={startEdit} saveRow={saveRow} cancelEdit={() => { setEditing(null); setRowDraft(null); setError(""); }} removeRow={removeRow} onAdd={() => addRow("earnings")}/><Ledger title="Deductions" tone="deduction" items={draft.deductions} allEarnings={draft.earnings} editing={editing} rowDraft={rowDraft} error={error} setRowDraft={setRowDraft} startEdit={startEdit} saveRow={saveRow} cancelEdit={() => { setEditing(null); setRowDraft(null); setError(""); }} removeRow={removeRow} onAdd={() => addRow("deductions")}/></div>
           <div className="pt-net"><span><small>NET PAY</small><strong>{currency(totals.net)}</strong></span><p>{currency(totals.earnings)} total earnings − {currency(totals.deductions)} total deductions</p></div>
-          <p className="pt-illustrative">All amounts and calculations shown are illustrative sample values.</p>
         </> : <>
-          <div className="pt-detail-intro"><strong>How this template calculates payroll</strong><span>Values below update as you edit the sample components.</span></div>
+          <div className="pt-detail-intro"><strong>How this template calculates payroll</strong><span>Values below update as you edit the components.</span></div>
           <CalculationTable title="Earnings calculation" tone="earning" items={draft.earnings} allEarnings={draft.earnings} onEdit={(item) => { setTab("preview"); startEdit("earnings", item); }}/>
           <CalculationTable title="Deduction calculation" tone="deduction" items={draft.deductions} allEarnings={draft.earnings} onEdit={(item) => { setTab("preview"); startEdit("deductions", item); }}/>
           <div className="pt-final-calc"><div><span>Gross earnings</span><b>{currency(totals.earnings)}</b></div><span className="pt-operator">−</span><div><span>Total deductions</span><b>{currency(totals.deductions)}</b></div><span className="pt-operator">=</span><div className="is-net"><span>Net pay</span><b>{currency(totals.net)}</b></div></div>
@@ -141,7 +121,7 @@ export default function PayslipTypes({ onBack, onNotice }) {
         </>}
         {error && <p className="pt-error" role="alert">{error}</p>}
       </div>
-      <footer className="pt-footer"><span>{editing ? "Save or cancel the component edit to continue." : "Changes are kept in this session only."}</span><div><button className="pt-cancel" onClick={() => closeTemplate(true)}>Cancel</button><button className="pt-save" disabled={Boolean(editing)} onClick={saveTemplate}><Save size={15}/>Save Template</button></div></footer>
+      <footer className="pt-footer"><span>{editing ? "Save or cancel the component edit to continue." : "Saved templates apply to pending payslips."}</span><div><button className="pt-cancel" onClick={() => closeTemplate(true)}>Cancel</button><button className="pt-save" disabled={Boolean(editing)} onClick={saveTemplate}><Save size={15}/>Save Template</button></div></footer>
     </section></div>}
   </section>;
 }

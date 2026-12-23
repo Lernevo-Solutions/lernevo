@@ -1,45 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./Jobportal.css";
+import api from "../api";
 
 /* =====================================================================
    SAMPLE DATA  (backend API vandha idha replace pannunga)
    ===================================================================== */
-const DEFAULT_DEPARTMENTS = ["Engineering", "Human Resources", "Finance", "Sales", "Marketing", "Operations", "Design"];
-
-const initialJobs = [
-  {
-    id: 1, code: "JD-101", title: "Frontend Developer", department: "Engineering", location: "Chennai",
-    workMode: "Hybrid", type: "Full-time", expMin: 2, expMax: 5, currency: "INR", payFreq: "Monthly", salMin: 50000, salMax: 85000, openings: 2,
-    postedOn: "2026-10-15", deadline: "2026-11-05", status: "Open", urgent: true, internalOpen: true,
-    manager: "Arun Prakash", qualification: "B.E / B.Tech in CS or IT",
-    skills: ["React.js", "CSS", "REST API", "Git"],
-    description: "Build and maintain responsive web interfaces for our internal and customer products. Work closely with design and backend teams.",
-  },
-  {
-    id: 2, code: "JD-102", title: "HR Executive", department: "Human Resources", location: "Ambattur",
-    workMode: "On-site", type: "Full-time", expMin: 1, expMax: 3, currency: "INR", payFreq: "Monthly", salMin: 25000, salMax: 40000, openings: 1,
-    postedOn: "2026-10-18", deadline: "2026-11-12", status: "Open", urgent: false, internalOpen: true,
-    manager: "Lavanya R", qualification: "MBA (HR) preferred",
-    skills: ["Recruitment", "Onboarding", "MS Excel", "Communication"],
-    description: "Handle end-to-end recruitment, onboarding and employee engagement activities.",
-  },
-  {
-    id: 3, code: "JD-103", title: "Accounts Intern", department: "Finance", location: "Remote",
-    workMode: "Remote", type: "Internship", expMin: 0, expMax: 1, currency: "USD", payFreq: "Weekly", salMin: 300, salMax: 450, openings: 3,
-    postedOn: "2026-09-28", deadline: "2026-10-20", status: "Closed", urgent: false, internalOpen: false,
-    manager: "Senthil Kumar", qualification: "B.Com / M.Com",
-    skills: ["Tally", "MS Excel", "GST basics"],
-    description: "Support the finance team with daily bookkeeping, invoicing and reconciliations.",
-  },
-];
-
-const initialApplicants = [
-  { id: 1, jobId: 1, name: "Karthik Raj", email: "karthik@mail.com", phone: "9876543210", experience: 3, expectedPay: 75000, noticePeriod: "30 days", isEmployee: true, empId: "EMP-1042", designation: "Junior Developer", department: "Engineering", tenure: "2 yrs", status: "Shortlisted", appliedOn: "2026-10-22" },
-  { id: 2, jobId: 1, name: "Divya Lakshmi", email: "divya@mail.com", phone: "9843012345", experience: 4, expectedPay: 85000, noticePeriod: "60 days", isEmployee: false, empId: "", designation: "", department: "", tenure: "", status: "Applied", appliedOn: "2026-10-24" },
-  { id: 3, jobId: 2, name: "Suresh Kumar", email: "suresh@mail.com", phone: "9790011223", experience: 2, expectedPay: 35000, noticePeriod: "Immediate", isEmployee: false, empId: "", designation: "", department: "", tenure: "", status: "Applied", appliedOn: "2026-10-25" },
-  { id: 4, jobId: 1, name: "Meena Priya", email: "meena@mail.com", phone: "9500123456", experience: 5, expectedPay: 85000, noticePeriod: "45 days", isEmployee: true, empId: "EMP-0877", designation: "Software Engineer", department: "Engineering", tenure: "4 yrs", status: "Applied", appliedOn: "2026-10-26" },
-  { id: 5, jobId: 3, name: "Harini S", email: "harini@mail.com", phone: "9444012233", experience: 0, expectedPay: 350, noticePeriod: "Immediate", isEmployee: false, empId: "", designation: "", department: "", tenure: "", status: "Hired", appliedOn: "2026-10-05" },
-];
 
 const defaultUi = {
   title: "Manage every vacancy in one place",
@@ -163,16 +128,6 @@ const fmtMoney = (amount, currency = "INR") => {
 const fmtPayRange = (job) => `${fmtMoney(job.salMin, job.currency)} – ${fmtMoney(job.salMax, job.currency)}`;
 
 /* Pazhaya saved data (LPA) -> puthu format. Oru thadava mattum run aagum */
-const migrateJobs = (list) => list.map((j) => {
-  const base = j.currency ? j : { ...j, currency: "INR", payFreq: "Monthly", salMin: j.salMin * 100000, salMax: j.salMax * 100000 };
-  return base.payFreq === "Custom" ? { ...base, payFreq: `Every ${base.payDays || 28} days` } : base;
-});
-const migrateApplicants = (list) => list.map((a) => {
-  if (a.expectedPay !== undefined) return a;
-  const { expectedCtc, ...rest } = a;
-  return { ...rest, expectedPay: (Number(expectedCtc) || 0) * 100000 };
-});
-
 function deadlineInfo(job) {
   if (job.status !== "Open") return { text: job.status === "Draft" ? "Draft" : "Closed", tone: "muted" };
   if (!job.deadline) return { text: "No deadline", tone: "muted" };
@@ -194,20 +149,6 @@ function exportCsv(job, list) {
   link.download = `${job.code}-applicants.csv`;
   link.click();
   URL.revokeObjectURL(url);
-}
-
-/* Data refresh pannaalum poga koodathu - browser la save aagum */
-function usePersisted(key, initial, migrate = (v) => v) {
-  const [value, setValue] = useState(() => {
-    try {
-      const saved = localStorage.getItem(key);
-      return saved ? migrate(JSON.parse(saved)) : initial;
-    } catch { return initial; }
-  });
-  useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full / blocked */ }
-  }, [key, value]);
-  return [value, setValue];
 }
 
 /* =====================================================================
@@ -762,11 +703,11 @@ function Applicants({ job, applicants, onStatus, onAdd, onEdit, onDelete, onClos
    MAIN PAGE  (Super Admin only)
    ===================================================================== */
 export default function JobPortal() {
-  const [jobs, setJobs] = usePersisted("jp:jobs", initialJobs, migrateJobs);
-  const [applicants, setApplicants] = usePersisted("jp:applicants", initialApplicants, migrateApplicants);
-  const [departments, setDepartments] = usePersisted("jp:departments", DEFAULT_DEPARTMENTS);
-  const [ui, setUi] = usePersisted("jp:ui", defaultUi);
-  const [opts, setOpts] = usePersisted("jp:options", DEFAULT_OPTIONS);
+  const [jobs, setJobs] = useState([]);
+  const [applicants, setApplicants] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [ui, setUi] = useState(defaultUi);
+  const [opts, setOpts] = useState(DEFAULT_OPTIONS);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All");
   const [dept, setDept] = useState("All");
@@ -776,12 +717,19 @@ export default function JobPortal() {
   const [toast, setToast] = useState("");
   const [openId, setOpenId] = useState(null);
 
-  const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 2500); };
+  const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 6000); };
   const appsOf = (id) => applicants.filter((a) => a.jobId === id);
   const liveJob = (m) => jobs.find((j) => j.id === m.job.id) || m.job;
   const labels = { ...defaultUi.labels, ...ui.labels };
   const options = { ...DEFAULT_OPTIONS, ...opts, payFreq: (opts.payFreq || DEFAULT_OPTIONS.payFreq).filter((x) => x !== "Custom") };
-  const setOption = (k, list) => setOpts({ ...options, [k]: list });
+  const apply = (data) => {
+    setJobs(data.jobs); setApplicants(data.applicants); setDepartments(data.departments);
+    setOpts(data.options); setUi({ ...defaultUi, ...data.ui });
+  };
+  const fail = (err) => notify(err.response?.data?.detail || (err.response ? `Error ${err.response.status}: ${err.config?.url}` : `Server reach aagala (${err.message})`));
+  const act = (action, data = {}) => api.post("jobportal/", { ...data, action }).then((r) => { apply(r.data); return true; }).catch((err) => { fail(err); return false; });
+  useEffect(() => { api.get("jobportal/").then((r) => apply(r.data)).catch(fail); }, []);
+  const setOption = (key, values) => act("options", { key, values });
 
   /* ---- stats ---- */
   const stats = useMemo(() => {
@@ -819,84 +767,43 @@ export default function JobPortal() {
   }, [jobs, applicants, query, status, dept, sort]);
 
   /* ---- vacancy actions ---- */
-  const patchJob = (id, patch) => setJobs(jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)));
-
-  const saveJob = (data) => {
-    if (data.id) {
-      setJobs(jobs.map((j) => (j.id === data.id ? data : j)));
-      notify("Vacancy updated");
-    } else {
-      const next = 101 + jobs.length + Math.floor(Math.random() * 900);
-      setJobs([{ ...data, id: Date.now(), code: `JD-${next}`, postedOn: today() }, ...jobs]);
-      notify(data.status === "Draft" ? "Saved as draft" : "Vacancy created");
-    }
-    setModal(null);
+  const patchJob = (id, patch) => act("job_save", { ...patch, id });
+  const saveJob = async (data) => {
+    if (await act("job_save", data)) { setModal(null); notify(data.id ? "Vacancy updated" : data.status === "Draft" ? "Saved as draft" : "Vacancy created"); }
   };
-
-  const duplicateJob = (job) => {
-    const copy = { ...job, id: Date.now(), code: `JD-${200 + jobs.length}`, title: `${job.title} (copy)`, status: "Draft", postedOn: today() };
-    setJobs([copy, ...jobs]);
-    notify("Duplicated as draft");
+  const duplicateJob = async (job) => {
+    const { id, code, postedOn, ...copy } = job;
+    if (await act("job_save", { ...copy, title: `${job.title} (copy)`, status: "Draft", deadline: "" })) notify("Duplicated as draft");
   };
-
-  const toggleStatus = (job) => {
+  const toggleStatus = async (job) => {
     const next = job.status === "Open" ? "Closed" : "Open";
-    patchJob(job.id, { status: next });
-    notify(next === "Open" ? "Vacancy reopened" : "Vacancy closed");
+    if (await patchJob(job.id, { status: next })) notify(next === "Open" ? "Vacancy reopened" : "Vacancy closed");
   };
-
-  const deleteJob = (id) => {
-    setJobs(jobs.filter((j) => j.id !== id));
-    setApplicants(applicants.filter((a) => a.jobId !== id));
-    setModal(null);
-    notify("Vacancy deleted");
-  };
+  const deleteJob = async (id) => { if (await act("job_delete", { id })) { setModal(null); notify("Vacancy deleted"); } };
 
   /* ---- applicant actions ---- */
-  const changeStatus = (id, s) => setApplicants(applicants.map((a) => (a.id === id ? { ...a, status: s } : a)));
-
-  const saveApplicant = (data) => {
-    if (data.id) {
-      setApplicants(applicants.map((a) => (a.id === data.id ? data : a)));
-      notify("Applicant updated");
-    } else {
-      setApplicants([...applicants, { ...data, id: Date.now(), jobId: modal.job.id }]);
-      notify("Applicant added");
-    }
-    setSub(null);
+  const changeStatus = (id, s) => act("app_save", { id, status: s });
+  const saveApplicant = async (data) => {
+    if (await act("app_save", { ...data, jobId: data.jobId || modal.job.id })) { setSub(null); notify(data.id ? "Applicant updated" : "Applicant added"); }
   };
-
-  const deleteApplicant = (id) => {
-    setApplicants(applicants.filter((a) => a.id !== id));
-    setSub(null);
-    notify("Applicant removed");
-  };
+  const deleteApplicant = async (id) => { if (await act("app_delete", { id })) { setSub(null); notify("Applicant removed"); } };
 
   /* ---- department actions ---- */
-  const addDept = (name) => {
-    if (departments.some((d) => d.toLowerCase() === name.toLowerCase())) return notify("Department already exists");
-    setDepartments([...departments, name]);
-    notify("Department added");
+  const exists = (name, skip) => departments.some((d) => d !== skip && d.toLowerCase() === name.toLowerCase());
+  const addDept = async (name) => {
+    if (exists(name)) return notify("Department already exists");
+    if (await act("options", { key: "department", values: [...departments, name] })) notify("Department added");
   };
-  const renameDept = (from, to) => {
-    if (departments.some((d) => d !== from && d.toLowerCase() === to.toLowerCase())) return notify("Department already exists");
-    setDepartments(departments.map((d) => (d === from ? to : d)));
-    setJobs(jobs.map((j) => (j.department === from ? { ...j, department: to } : j)));
-    if (dept === from) setDept(to);
-    notify("Department renamed");
+  const renameDept = async (from, to) => {
+    if (exists(to, from)) return notify("Department already exists");
+    if (await act("dept_rename", { from, to })) { if (dept === from) setDept(to); notify("Department renamed"); }
   };
-  const deleteDept = (name) => {
-    setDepartments(departments.filter((d) => d !== name));
-    if (dept === name) setDept("All");
-    notify("Department deleted");
+  const deleteDept = async (name) => {
+    if (await act("options", { key: "department", values: departments.filter((d) => d !== name) })) { if (dept === name) setDept("All"); notify("Department deleted"); }
   };
 
   /* ---- page text / theme ---- */
-  const setLabel = (k) => (v) => setUi({ ...ui, labels: { ...labels, [k]: v } });
-  const resetAll = () => {
-    setJobs(initialJobs); setApplicants(initialApplicants); setDepartments(DEFAULT_DEPARTMENTS); setUi(defaultUi); setOpts(DEFAULT_OPTIONS);
-    
-  };
+  const setLabel = (k) => (v) => act("ui", { labels: { ...labels, [k]: v } });
 
   return (
     <div className="jp">
@@ -1129,16 +1036,6 @@ export default function JobPortal() {
           </div>
         </Modal>
       )}
-      {modal?.type === "reset" && (
-        <Modal title="Reset to sample data?" onClose={() => setModal(null)}>
-          <p className="jp-confirm">All vacancies, applicants, departments, texts and theme will go back to the original sample. Your edits will be lost.</p>
-          <div className="jp-actions">
-            <button className="jp-btn jp-btn--ghost" onClick={() => setModal(null)}>Cancel</button>
-            <button className="jp-btn jp-btn--danger-solid" onClick={resetAll}>Reset everything</button>
-          </div>
-        </Modal>
-      )}
-
       {toast && <div className="jp-toast" role="status">{toast}</div>}
     </div>
   );

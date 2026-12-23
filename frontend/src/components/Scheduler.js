@@ -58,12 +58,6 @@ export const SHIFTS = [
 const shiftOfHour = (h) => (SHIFTS.find((s) => (s.from < s.to ? h >= s.from && h < s.to : h >= s.from || h < s.to)) || SHIFTS[0]).id;
 const shiftOf = (p) => shiftOfHour(Math.floor(toMin(p.start) / 60));
 const shiftRange = (s) => `${clock(`${pad(s.from)}:00`)} – ${clock(`${pad(s.to)}:00`)}`;
-const hr24 = (t) => { const [h, m] = t.split(":").map(Number); return `${pad(h % 12 || 12)}:${pad(m)}${h < 12 ? "AM" : "PM"}`; };
-const dayRange = (items) => {
-  const st = items.reduce((a, p) => (toMin(p.start) < toMin(a) ? p.start : a), items[0].start);
-  const en = items.reduce((a, p) => (toMin(p.end) > toMin(a) ? p.end : a), items[0].end);
-  return `${hr24(st)}–${hr24(en)}`;
-};
 const shiftGroups = (items) => SHIFTS.map((s) => ({ ...s, list: items.filter((p) => shiftOf(p) === s.id) })).filter((g) => g.list.length);
 
 /* =====================================================================
@@ -88,60 +82,6 @@ export const COUNTRIES = {
   NZ: { name: "New Zealand", alias: ["new zealand", "nz"] },
 };
 
-export const HOLIDAYS = {
-  IN: [
-    ["2026-01-01", "New Year's Day"], ["2026-01-26", "Republic Day"], ["2026-03-04", "Holi"], ["2026-04-03", "Good Friday"],
-    ["2026-04-14", "Tamil New Year"], ["2026-05-01", "May Day"], ["2026-08-15", "Independence Day"], ["2026-09-14", "Ganesh Chaturthi"],
-    ["2026-10-02", "Gandhi Jayanti"], ["2026-10-20", "Dussehra"], ["2026-11-08", "Diwali"], ["2026-12-25", "Christmas"],
-  ],
-  US: [
-    ["2026-01-01", "New Year's Day"], ["2026-01-19", "MLK Day"], ["2026-02-16", "Presidents' Day"], ["2026-05-25", "Memorial Day"],
-    ["2026-06-19", "Juneteenth"], ["2026-07-03", "Independence Day (observed)"], ["2026-09-07", "Labor Day"], ["2026-10-12", "Columbus Day"],
-    ["2026-11-11", "Veterans Day"], ["2026-11-26", "Thanksgiving"], ["2026-12-25", "Christmas"],
-  ],
-  GB: [
-    ["2026-01-01", "New Year's Day"], ["2026-04-03", "Good Friday"], ["2026-04-06", "Easter Monday"], ["2026-05-04", "Early May bank holiday"],
-    ["2026-05-25", "Spring bank holiday"], ["2026-08-31", "Summer bank holiday"], ["2026-12-25", "Christmas"], ["2026-12-28", "Boxing Day (substitute)"],
-  ],
-  AE: [["2026-01-01", "New Year's Day"], ["2026-12-02", "National Day"], ["2026-12-03", "National Day"]],
-  SG: [
-    ["2026-01-01", "New Year's Day"], ["2026-02-17", "Chinese New Year"], ["2026-02-18", "Chinese New Year"], ["2026-04-03", "Good Friday"],
-    ["2026-05-01", "Labour Day"], ["2026-08-10", "National Day (observed)"], ["2026-11-09", "Deepavali (observed)"], ["2026-12-25", "Christmas"],
-  ],
-  AU: [
-    ["2026-01-01", "New Year's Day"], ["2026-01-26", "Australia Day"], ["2026-04-03", "Good Friday"], ["2026-04-06", "Easter Monday"],
-    ["2026-04-25", "Anzac Day"], ["2026-12-25", "Christmas"], ["2026-12-26", "Boxing Day"],
-  ],
-  CA: [
-    ["2026-01-01", "New Year's Day"], ["2026-04-03", "Good Friday"], ["2026-05-18", "Victoria Day"], ["2026-07-01", "Canada Day"],
-    ["2026-09-07", "Labour Day"], ["2026-09-30", "Truth and Reconciliation Day"], ["2026-10-12", "Thanksgiving"], ["2026-12-25", "Christmas"], ["2026-12-26", "Boxing Day"],
-  ],
-  DE: [
-    ["2026-01-01", "New Year's Day"], ["2026-04-03", "Good Friday"], ["2026-04-06", "Easter Monday"], ["2026-05-01", "Labour Day"],
-    ["2026-05-14", "Ascension Day"], ["2026-05-25", "Whit Monday"], ["2026-10-03", "German Unity Day"], ["2026-12-25", "Christmas"], ["2026-12-26", "Second Christmas Day"],
-  ],
-  FR: [
-    ["2026-01-01", "New Year's Day"], ["2026-04-06", "Easter Monday"], ["2026-05-01", "Labour Day"], ["2026-05-08", "Victory Day"],
-    ["2026-05-14", "Ascension Day"], ["2026-05-25", "Whit Monday"], ["2026-07-14", "Bastille Day"], ["2026-08-15", "Assumption"],
-    ["2026-11-01", "All Saints' Day"], ["2026-11-11", "Armistice Day"], ["2026-12-25", "Christmas"],
-  ],
-  JP: [
-    ["2026-01-01", "New Year's Day"], ["2026-02-11", "National Foundation Day"], ["2026-02-23", "Emperor's Birthday"], ["2026-04-29", "Showa Day"],
-    ["2026-05-03", "Constitution Day"], ["2026-05-04", "Greenery Day"], ["2026-05-05", "Children's Day"], ["2026-08-11", "Mountain Day"],
-    ["2026-11-03", "Culture Day"], ["2026-11-23", "Labour Thanksgiving Day"],
-  ],
-  ZA: [
-    ["2026-01-01", "New Year's Day"], ["2026-03-21", "Human Rights Day"], ["2026-04-03", "Good Friday"], ["2026-04-06", "Family Day"],
-    ["2026-04-27", "Freedom Day"], ["2026-05-01", "Workers' Day"], ["2026-06-16", "Youth Day"], ["2026-08-10", "Women's Day (observed)"],
-    ["2026-09-24", "Heritage Day"], ["2026-12-16", "Day of Reconciliation"], ["2026-12-25", "Christmas"], ["2026-12-26", "Day of Goodwill"],
-  ],
-  NZ: [
-    ["2026-01-01", "New Year's Day"], ["2026-01-02", "Day after New Year's Day"], ["2026-02-06", "Waitangi Day"], ["2026-04-03", "Good Friday"],
-    ["2026-04-06", "Easter Monday"], ["2026-06-01", "King's Birthday"], ["2026-07-10", "Matariki"], ["2026-10-26", "Labour Day"],
-    ["2026-12-25", "Christmas"], ["2026-12-26", "Boxing Day"],
-  ],
-};
-
 const countryOf = (e) => {
   const raw = String((e && e.country) || "IN").trim();
   const up = raw.toUpperCase();
@@ -150,127 +90,11 @@ const countryOf = (e) => {
   return Object.keys(COUNTRIES).find((k) => COUNTRIES[k].alias.includes(low)) || up;
 };
 const countryLabel = (code) => (COUNTRIES[code] ? COUNTRIES[code].name : code);
-const buildHolidayMap = (h) => {
-  const m = {};
-  Object.entries(h || {}).forEach(([code, list]) => { m[code] = {}; list.forEach(([d, n]) => { m[code][d] = n; }); });
-  return m;
+// holiday for this person on this date (server sends { "YYYY-MM-DD": name } per employee)
+const holidayInfo = (e, k) => {
+  const name = e.holidays && e.holidays[k];
+  return name ? { name, country: countryLabel(countryOf(e)) } : null;
 };
-// holiday for this person on this date (key "YYYY-MM-DD") -> { name, country } | null
-const holidayInfo = (hm, e, k) => {
-  const c = countryOf(e);
-  const name = hm[c] && hm[c][k];
-  return name ? { name, country: countryLabel(c) } : null;
-};
-
-/** Demo plans, relative to today (past 10 days to next 16 days). Replace with your API data (same shape).
- *  Every working day is a FULL 9:00 AM – 6:00 PM plan (no fixed lunch: employees take their break as they need). Each team has 2 day layouts. */
-const DAY_PLANS = {
-  Operations: [
-    [
-      ["meeting", "Daily stand-up", "09:00", "09:30", "Quick round of today's targets."],
-      ["project", "Shift handover report", "09:30", "11:00", "Update the handover sheet before you leave."],
-      ["training", "Safety drill", "11:00", "13:00", "Mandatory for everyone on the floor."],
-      ["project", "Inventory audit", "14:00", "16:30", "Count zone B and C, report mismatches."],
-      ["meeting", "End-of-day review", "16:30", "18:00", "Share progress and blockers."],
-    ],
-    [
-      ["meeting", "Daily stand-up", "09:00", "09:30", "Quick round of today's targets."],
-      ["visit", "Vendor warehouse visit", "09:30", "13:00", "Carry your ID card. Cab is arranged."],
-      ["project", "Dispatch & stock planning", "14:00", "16:30", "Plan tomorrow's dispatch list."],
-      ["project", "Handover sheet update", "16:30", "18:00", "Close out today's open items."],
-    ],
-  ],
-  Sales: [
-    [
-      ["meeting", "Sales huddle", "09:00", "09:30", "Targets and priorities for the day."],
-      ["project", "Proposal drafting", "09:30", "13:00", "Share the draft with your manager by evening."],
-      ["visit", "Client demo", "14:00", "16:00", "Demo deck is in the shared folder."],
-      ["meeting", "Pipeline review", "16:00", "17:00", "Update your deals before the call."],
-      ["project", "CRM update", "17:00", "18:00", "Log today's calls and next steps."],
-    ],
-    [
-      ["meeting", "Sales huddle", "09:00", "09:30", "Targets and priorities for the day."],
-      ["training", "Product knowledge session", "09:30", "13:00", "Certificate is issued at the end."],
-      ["visit", "Customer follow-up visit", "14:00", "17:00", "Carry brochures and the price list."],
-      ["project", "Update deals & notes", "17:00", "18:00", ""],
-    ],
-  ],
-  Support: [
-    [
-      ["meeting", "Escalation review", "09:00", "10:00", "Bring your open tickets."],
-      ["project", "Knowledge-base update", "10:00", "13:00", "Rewrite the top 10 outdated articles."],
-      ["training", "New helpdesk tool training", "14:00", "16:00", "Login details will be mailed."],
-      ["other", "Ticket backlog clean-up", "16:00", "18:00", ""],
-    ],
-    [
-      ["meeting", "Escalation review", "09:00", "09:45", "Bring your open tickets."],
-      ["other", "Ticket handling", "09:45", "13:00", "Clear the oldest tickets first."],
-      ["project", "Knowledge-base articles", "14:00", "16:30", ""],
-      ["meeting", "Team sync", "16:30", "17:00", "Hand over pending tickets."],
-      ["other", "Ticket backlog clean-up", "17:00", "18:00", ""],
-    ],
-  ],
-  Finance: [
-    [
-      ["meeting", "Finance huddle", "09:00", "09:30", "Priorities for the day."],
-      ["project", "Month-end closing", "09:30", "13:00", "Reconcile all open ledgers."],
-      ["project", "Invoice approvals", "14:00", "15:30", ""],
-      ["meeting", "Budget review", "15:30", "17:00", "Bring the variance report."],
-      ["project", "Variance report", "17:00", "18:00", "Send the final copy to your manager."],
-    ],
-    [
-      ["other", "Vendor payments run", "09:00", "12:00", "Needs two-person sign-off."],
-      ["project", "Invoice approvals", "12:00", "13:00", ""],
-      ["training", "GST filing update", "14:00", "16:00", "Mandatory for the finance team."],
-      ["project", "Ledger reconciliation", "16:00", "18:00", ""],
-    ],
-  ],
-  Admin: [
-    [
-      ["meeting", "Office planning", "09:00", "10:00", ""],
-      ["project", "Asset register update", "10:00", "13:00", "Tag all new laptops."],
-      ["visit", "Facility inspection", "14:00", "16:00", ""],
-      ["other", "Visitor pass audit", "16:00", "18:00", ""],
-    ],
-    [
-      ["meeting", "Office planning", "09:00", "09:30", ""],
-      ["training", "First-aid refresher", "09:30", "13:00", "Mandatory."],
-      ["project", "Vendor & supplies follow-up", "14:00", "16:30", ""],
-      ["other", "Visitor pass audit", "16:30", "18:00", ""],
-    ],
-  ],
-};
-const GENERIC = DAY_PLANS.Operations;
-const rnd = (i, off, k) => Math.abs(Math.sin(i * 12.9898 + off * 78.233 + k * 37.719) * 43758.5453) % 1;
-
-const WEEKEND = [
-  ["shift", "Weekend on-call", "09:00", "17:00", "Keep your phone on. Comp-off is added."],
-  ["other", "Overtime cover", "10:00", "16:00", "Approved overtime."],
-  ["training", "Weekend workshop", "10:00", "13:00", "Optional but recommended."],
-  ["visit", "Client event support", "11:00", "15:00", "Dress code: formals."],
-];
-
-// Every person gets a full 9 AM – 6 PM plan on every working day (past 10 days to next 16 days).
-// Weekends keep a single optional plan.
-export function seedPlans(employees) {
-  const out = [];
-  let n = 1;
-  employees.forEach((e, i) => {
-    const layouts = DAY_PLANS[e.dept] || GENERIC;
-    for (let off = -10; off <= 16; off++) {
-      const day = addDays(TODAY, off);
-      const weekend = day.getDay() === 0 || day.getDay() === 6;
-      const picks = weekend
-        ? [WEEKEND[Math.floor(rnd(i, off, 2) * WEEKEND.length)]]
-        : layouts[Math.floor(rnd(i, off, 2) * layouts.length)];
-      picks.forEach((s, j) => out.push({
-        id: `p${n++}`, empId: e.id, date: keyOf(day), type: s[0], title: s[1], start: s[2], end: s[3], note: s[4],
-        ack: off < 0 ? true : off <= 1 ? (i + off + j) % 2 === 0 : rnd(i, off, 5 + j) < 0.2,
-      }));
-    }
-  });
-  return out;
-}
 
 function useEscape(fn) {
   useEffect(() => {
@@ -281,7 +105,7 @@ function useEscape(fn) {
 }
 
 const Avatar = ({ emp }) => (
-  <span className="ts-av sc-av" style={{ "--h": (emp.id * 67) % 360 }}>{emp.name.slice(0, 2).toUpperCase()}</span>
+  <span className="ts-av sc-av" style={{ "--h": hueOf(emp.id) }}>{emp.name.slice(0, 2).toUpperCase()}</span>
 );
 
 /* ---------------------------------------------------------------------
@@ -479,7 +303,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canC
   const [adding, setAdding] = useState(false);
   const [nf, setNf] = useState({ name: "", role: "Associate", dept: "", country: "IN" });
   const [addErr, setAddErr] = useState("");
-  const nextId = useRef(Math.max(0, ...people.map((e) => Number(e.id) || 0)));
+  const nextId = useRef(0);
   const everyone = useMemo(() => [...added, ...people], [added, people]); // new ones on top
   const depts = useMemo(() => [...new Set(people.map((e) => e.dept).filter(Boolean))], [people]);
 
@@ -488,7 +312,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canC
     if (!nm) return setAddErr("Enter the member's name.");
     if (everyone.some((e) => e.name.toLowerCase() === nm.toLowerCase())) return setAddErr("Someone with this name already exists.");
     nextId.current += 1;
-    const p = { id: nextId.current, name: nm, role: nf.role.trim() || "Associate", dept: nf.dept.trim() || "General", country: nf.country, team: null, isNew: true };
+    const p = { id: `new-${nextId.current}`, name: nm, role: nf.role.trim() || "Associate", dept: nf.dept.trim() || "General", country: nf.country, team: null, isNew: true };
     setAdded((a) => [p, ...a]);
     setMembers((prev) => new Set(prev).add(p.id)); // auto-select
     setNf({ name: "", role: nf.role, dept: nf.dept, country: nf.country }); // keep role/dept/country for quick next entry
@@ -513,8 +337,8 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canC
     if (teams.some((t) => t.name.toLowerCase() === nm.toLowerCase() && (!team || t.id !== team.id))) return setErr("A team with this name already exists.");
     if (members.size === 0 && !lead) return setErr("Add at least one person to the team.");
     const all = new Set(members);
-    if (lead) all.add(Number(lead));
-    const leadId = lead ? Number(lead) : [...all][0];
+    if (lead) all.add(lead);
+    const leadId = lead ? lead : [...all][0];
     // newPeople = members created in this popup (already have unique numeric ids); the parent must add them to its people list
     const newPeople = added.filter((p) => all.has(p.id)).map(({ isNew, ...p }) => p);
     onSave({ id: team && team.id, name: nm, lead: leadId, members: [...all], newPeople });
@@ -542,7 +366,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canC
 
         <div className="sc-f">
           <span className="sc-mhead">
-            <span>Members <b className="sc-count">{new Set([...members, ...(lead ? [Number(lead)] : [])]).size} selected</b></span>
+            <span>Members <b className="sc-count">{new Set([...members, ...(lead ? [lead] : [])]).size} selected</b></span>
             {(editing ? canUpdate : canCreate) && <button type="button" className="sc-btn sc-btn--sm sc-addm" onClick={() => { setAdding((v) => !v); setAddErr(""); }} aria-expanded={adding}>{adding ? "× Close" : "＋ New member"}</button>}
           </span>
 
@@ -613,14 +437,6 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canC
    Pass `managers` + `setManagers` from the parent to keep them (and save to your API);
    otherwise they live inside this component with the demo data below.
    --------------------------------------------------------------------- */
-const seedManagers = (teams) => {
-  if (!teams.length) return [];
-  const half = Math.ceil(teams.length / 2);
-  const a = { id: "m1", name: "Rajesh Kumar", teamIds: teams.slice(0, half).map((t) => t.id) };
-  const b = { id: "m2", name: "Priya Nair", teamIds: teams.slice(half).map((t) => t.id) };
-  return b.teamIds.length ? [a, b] : [a];
-};
-
 export function ManagerModal({ manager, teams, people, managers, onSave, onDelete, onClose, canCreate = true, canUpdate = true, canDelete = true }) {
   const { hasPermission } = usePermissionSystem();
   const editing = Boolean(manager);
@@ -700,7 +516,7 @@ export function ManagerModal({ manager, teams, people, managers, onSave, onDelet
 /* ---------------------------------------------------------------------
    Super admin view
    --------------------------------------------------------------------- */
-function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, managers, setManagers, canCreatePlan, canUpdatePlan, canDeletePlan, canCreateTeam, canUpdateTeam, canDeleteTeam, canCreateManager, canUpdateManager, canDeleteManager }) {
+function AdminScheduler({ people, teams, plans, onTeam, managers, actions, canCreatePlan, canUpdatePlan, canDeletePlan, canCreateTeam, canUpdateTeam, canDeleteTeam, canCreateManager, canUpdateManager, canDeleteManager }) {
   const [teamFilter, setTeamFilter] = useState("all");
   const [q, setQ] = useState("");
   const [view, setView] = useState("board");
@@ -709,9 +525,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
   const [page, setPage] = useState(0);      // board: people page
   const [monthAnchor, setMonthAnchor] = useState(new Date(TODAY.getFullYear(), TODAY.getMonth(), 1));
   const [mgrFilter, setMgrFilter] = useState("all"); // "all" | manager id | "none"
-  const [localMgrs, setLocalMgrs] = useState(() => seedManagers(teams));
-  const mgrs = managers || localMgrs;
-  const setMgrs = setManagers || setLocalMgrs;
+  const mgrs = managers;
   useEffect(() => { setPage(0); }, [teamFilter, mgrFilter, q, view]);
   const [mgrOpen, setMgrOpen] = useState(false);   // manager dropdown
   const [teamOpen, setTeamOpen] = useState(false); // team dropdown
@@ -729,7 +543,6 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [mgrOpen, teamOpen]);
 
-  const hm = useMemo(() => buildHolidayMap(holidays), [holidays]);
   const todayKey = keyOf(TODAY);
   const weekStart = mondayOf(anchor);
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
@@ -751,16 +564,15 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
   const activeMgr = mgrs.find((g) => g.id === mgrFilter);
   const activeTeam = teams.find((t) => t.id === teamFilter);
   const hasUnassigned = teams.some((t) => !mgrOfTeam[t.id]);
-  const saveManager = ({ id, name, teamIds }) => {
+  const saveManager = async ({ id, name, teamIds }) => {
     if (id ? !canUpdateManager : !canCreateManager) return;
-    setMgrs((prev) => {
-      const cleaned = prev.map((g) => ({ ...g, teamIds: g.teamIds.filter((t) => !teamIds.includes(t)) }));
-      if (id) return cleaned.map((g) => (g.id === id ? { ...g, name, teamIds } : g));
-      return [...cleaned, { id: `m${Date.now().toString(36)}`, name, teamIds }];
-    });
+    if (await actions.saveManager(id, { name, teamIds })) setModal(null);
+  };
+  const deleteManager = async (id) => {
+    if (!canDeleteManager || !(await actions.deleteManager(id))) return;
+    if (mgrFilter === id) pickMgr("all");
     setModal(null);
   };
-  const deleteManager = (id) => { if (!canDeleteManager) return; setMgrs((prev) => prev.filter((g) => g.id !== id)); if (mgrFilter === id) pickMgr("all"); setModal(null); };
   const scoped = useMemo(() => inTeam.filter((e) => e.name.toLowerCase().includes(q.trim().toLowerCase())), [inTeam, q]);
   const scopedIds = useMemo(() => new Set(scoped.map((e) => e.id)), [scoped]);
   const empById = useMemo(() => Object.fromEntries(people.map((e) => [e.id, e])), [people]);
@@ -772,7 +584,7 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
       if (!m[k]) m[k] = [];
       m[k].push(p);
     });
-    Object.values(m).forEach((a) => a.sort((x, y) => toMin(x.start) - toMin(y.start)));
+    // no sort: the server sends plans in the order they were created
     return m;
   }, [plans]);
 
@@ -793,14 +605,23 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
   const waiting = upcoming.filter((p) => !p.ack).length;
 
   // holidays of ALL countries on a date -> hover popover on the day header
-  const holsOn = (k) => Object.keys(hm).filter((c) => hm[c][k]).map((c) => ({
-    code: c, name: hm[c][k], country: countryLabel(c), count: people.filter((e) => countryOf(e) === c).length,
-  }));
+  const holsOn = (k) => {
+    const found = {};
+    people.forEach((e) => {
+      const h = holidayInfo(e, k);
+      if (!h) return;
+      const code = countryOf(e);
+      const key = `${code}:${h.name}`;
+      if (!found[key]) found[key] = { code, ...h, count: 0 };
+      found[key].count += 1;
+    });
+    return Object.values(found);
+  };
   const holPop = (k, list) => (
     <div className="sc-hpop" role="tooltip">
       <b className="sc-hpop-t">🎉 Holidays · {niceDate(k)}</b>
       {list.map((x) => (
-        <div key={x.code} className="sc-hpop-r">
+        <div key={`${x.code}:${x.name}`} className="sc-hpop-r">
           <span className="sc-hpop-c">{x.code}</span>
           <span className="sc-hpop-n"><b>{x.name}</b><small>{x.country}{x.count ? ` · ${x.count} ${x.count === 1 ? "person" : "people"}` : ""}</small></span>
         </div>
@@ -812,8 +633,8 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
     const k = keyOf(day);
     const items = byCell[`${e.id}:${k}`] || [];
     const cls = `sc-bcell ${k === todayKey ? "is-today" : ""} ${k < todayKey ? "is-past" : ""} ${day.getDay() % 6 === 0 ? "is-wknd" : ""}`;
-    const range = items.length ? dayRange(items) : "";
-    const hol = holidayInfo(hm, e, k);
+    const range = items.length ? `${clock(items[0].start)}–${clock(items[0].end)}` : ""; // first created plan
+    const hol = holidayInfo(e, k);
     const tip = [
       hol ? `🎉 ${hol.name} (${hol.country} holiday)` : "",
       items.length ? items.map((p) => `${clock(p.start)} – ${clock(p.end)}  ${p.title}`).join("\n") : "Add a plan",
@@ -837,18 +658,11 @@ function AdminScheduler({ people, teams, plans, setPlans, onTeam, holidays, mana
     );
   };
 
-  const savePlan = (data, target, existing) => {
+  const savePlan = async (data, target, existing) => {
     if (existing ? !canUpdatePlan : !canCreatePlan) return;
-    if (existing) {
-      setPlans((prev) => prev.map((x) => (x.id === existing.id ? { ...x, ...data, ack: false } : x)));
-    } else {
-      const ids = target.startsWith("t:") ? people.filter((e) => e.team === target.slice(2)).map((e) => e.id) : [Number(target.slice(2))];
-      const stamp = Date.now().toString(36);
-      setPlans((prev) => [...prev, ...ids.map((id) => ({ id: `p${stamp}-${id}`, empId: id, ack: false, ...data }))]);
-    }
-    setModal(null);
+    if (await actions.savePlan(existing && existing.id, existing ? data : { ...data, target })) setModal(null);
   };
-  const deletePlan = (p) => { if (!canDeletePlan) return; setPlans((prev) => prev.filter((x) => x.id !== p.id)); setModal(null); };
+  const deletePlan = async (p) => { if (canDeletePlan && (await actions.deletePlan(p.id))) setModal(null); };
 
   const boardPages = Math.max(1, Math.ceil(scoped.length / PAGE_SIZE));
   const pg = Math.min(page, boardPages - 1);
@@ -1108,7 +922,7 @@ function startsIn(p) {
   return n === 1 ? "Tomorrow" : `In ${n} days`;
 }
 
-function EmployeeScheduler({ me, people, teams, plans, setPlans, onMine, holidays }) {
+function EmployeeScheduler({ me, people, teams, plans, actions, onMine }) {
   const [sel, setSel] = useState(null);
   const todayKey = keyOf(TODAY);
   const team = teams.find((t) => t.id === me.team);
@@ -1129,7 +943,7 @@ function EmployeeScheduler({ me, people, teams, plans, setPlans, onMine, holiday
     const g = groups[groups.length - 1];
     if (g && g.date === p.date) g.items.push(p); else groups.push({ date: p.date, items: [p] });
   });
-  const ack = (id) => setPlans((prev) => prev.map((x) => (x.id === id ? { ...x, ack: true } : x)));
+  const ack = (id) => actions.ackPlan(id);
   const waiting = mine.filter((p) => !p.ack).length;
 
   return (
@@ -1205,14 +1019,14 @@ function EmployeeScheduler({ me, people, teams, plans, setPlans, onMine, holiday
   );
 }
 
-export default function Scheduler({ role = "superadmin", me, people, teams, plans, setPlans, onTeam, onMine, holidays = HOLIDAYS, managers, setManagers }) {
+export default function Scheduler({ role = "superadmin", me, people, teams, plans, onTeam, onMine, managers = [], actions }) {
   const { hasPermission } = usePermissionSystem();
   const permissions = {
     canCreatePlan: hasPermission("scheduler.schedule.create"), canUpdatePlan: hasPermission("scheduler.schedule.update"), canDeletePlan: hasPermission("scheduler.schedule.delete"),
     canCreateTeam: hasPermission("scheduler.teams.create"), canUpdateTeam: hasPermission("scheduler.teams.update"), canDeleteTeam: hasPermission("scheduler.teams.delete"),
     canCreateManager: hasPermission("scheduler.managers.create"), canUpdateManager: hasPermission("scheduler.managers.update"), canDeleteManager: hasPermission("scheduler.managers.delete"),
   };
-  return role === "superadmin" || hasPermission("scheduler.view")
-    ? <AdminScheduler people={people} teams={teams} plans={plans} setPlans={setPlans} onTeam={onTeam} holidays={holidays} managers={managers} setManagers={setManagers} {...permissions} />
-    : <EmployeeScheduler me={me} people={people} teams={teams} plans={plans} setPlans={setPlans} onMine={onMine} holidays={holidays} />;
+  return role === "superadmin"
+    ? <AdminScheduler people={people} teams={teams} plans={plans} onTeam={onTeam} managers={managers} actions={actions} {...permissions} />
+    : <EmployeeScheduler me={me} people={people} teams={teams} plans={plans} actions={actions} onMine={onMine} />;
 }

@@ -2,14 +2,40 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./Timesheet.css";
 import { useSearchParams } from "react-router-dom";
 import EmployeeTimesheet from "./Employeetimesheet";
-import Scheduler, { TeamModal, seedPlans } from "./Scheduler";
-import { useAssignments, useOrganizations, assignmentsToPeople } from "./Orgstore";
+import Scheduler, { TeamModal } from "./Scheduler";
+import http from "../api";
+import { useOrganizations } from "./Orgstore";
 import { usePermissionSystem } from "./permissionSystem";
+
+async function call(url, method = "get", data) {
+  try {
+    return (await http({ url, method, data })).data;
+  } catch (e) {
+    throw new Error(e.response?.data?.detail || e.message);
+  }
+}
+
+const api = {
+  setup: () => call("timesheet/setup/"),
+  entries: (from, to) => call(`timesheet/entries/?from=${from}&to=${to}`),
+  saveEntry: (body) => call("timesheet/entries/save/", "post", body),
+  approve: (items) => call("timesheet/entries/approve/", "post", { items }),
+  reset: (body) => call("timesheet/entries/reset/", "post", body),
+  plans: () => call("scheduler/plans/"),
+  createPlan: (body) => call("scheduler/plans/", "post", body),
+  updatePlan: (id, body) => call(`scheduler/plans/${id}/`, "patch", body),
+  deletePlan: (id) => call(`scheduler/plans/${id}/`, "delete"),
+  ackPlan: (id) => call(`scheduler/plans/${id}/ack/`, "post"),
+  saveTeam: (id, body) => call(id ? `scheduler/teams/${id}/` : "scheduler/teams/", id ? "put" : "post", body),
+  deleteTeam: (id) => call(`scheduler/teams/${id}/`, "delete"),
+  saveManager: (id, body) => call(id ? `scheduler/managers/${id}/` : "scheduler/managers/", id ? "put" : "post", body),
+  deleteManager: (id) => call(`scheduler/managers/${id}/`, "delete"),
+};
 
 /* =====================================================================
    Timesheet — super-admin view for ANY company or team. Shifts, work types,
    departments and people all come from the `config` prop, so nothing is
-   fixed to one industry. Replace DEFAULT_CONFIG with your API data.
+   fixed to one industry. All data comes from the backend (through api.js).
    ===================================================================== */
 
 // Always the real current date (midnight), so "today" is never treated as a future day
@@ -20,55 +46,13 @@ const LOCK_BEFORE = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDat
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const HOLIDAYS = { "2026-10-02": "Gandhi Jayanti", "2026-10-20": "Dussehra", "2026-11-08": "Diwali", "2026-12-25": "Christmas" };
-
 // Rotational week-off pattern (0 = Sun). Week 1: Sun+Mon, Week 2: Tue, Week 3: Sat+Sun
 const ROTA_OFF = [[0, 1], [2], [6, 0]];
 
-// Demo leave dates are relative to today (0 = today, -1 = yesterday, 1 = tomorrow...)
-const d = (offset) => {
-  const x = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() + offset);
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
-};
-const TZ = "Asia/Kolkata";
-
-/* ---------- Default setup: neutral, works for any company ----------
-   Pass your own <Timesheet config={...} /> with your shifts, departments,
-   work types and employees. Nothing here is tied to one industry. */
-const DEFAULT_CONFIG = {
-  labels: { employees: "Employees", departments: "Departments", teams: "Teams" },
-  tasks: ["Project work", "Meetings", "Operations", "Training", "Support"],
-  shifts: {
-    general: { name: "General shift", workDays: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", brk: 1, tz: TZ, desc: "Mon–Fri" },
-    early: { name: "Early shift", workDays: [1, 2, 3, 4, 5, 6], start: "06:00", end: "14:00", brk: 0.5, tz: TZ, desc: "Mon–Sat" },
-    late: { name: "Late shift", workDays: [1, 2, 3, 4, 5, 6], start: "14:00", end: "22:00", brk: 0.5, tz: TZ, desc: "Mon–Sat" },
-    rota: { name: "Rotational", rota: true, start: "09:00", end: "18:00", brk: 1, tz: TZ, desc: "3-week rotation" },
-  },
-  // One super admin sees many teams. `lead` = id of the employee who leads that team.
-  teams: [
-    { id: "ops", name: "Operations Team", lead: 1 },
-    { id: "sales", name: "Sales Team", lead: 8 },
-    { id: "support", name: "Support Team", lead: 12 },
-    { id: "fin", name: "Finance & Admin Team", lead: 3 },
-  ],
-  // `team` = id of the team the person belongs to
-  employees: [
-    { id: 1, name: "Arun", role: "Team Lead", dept: "Operations", team: "ops", rule: "general", leaves: [d(6)] },
-    { id: 5, name: "Meena", role: "Supervisor", dept: "Operations", team: "ops", rule: "early", leaves: [d(1)] },
-    { id: 9, name: "Lakshmi", role: "Associate", dept: "Operations", team: "ops", rule: "early", leaves: [d(-4)] },
-    { id: 14, name: "Hari", role: "Associate", dept: "Operations", team: "ops", rule: "late", leaves: [] },
-    { id: 8, name: "Vikram", role: "Manager", dept: "Sales", team: "sales", rule: "rota", leaves: [d(1)] },
-    { id: 2, name: "Divya", role: "Executive", dept: "Sales", team: "sales", rule: "general", leaves: [d(-1)] },
-    { id: 10, name: "Suresh", role: "Executive", dept: "Sales", team: "sales", rule: "general", leaves: [d(3)] },
-    { id: 12, name: "Bala", role: "Team Lead", dept: "Support", team: "support", rule: "general", leaves: [] },
-    { id: 6, name: "Ravi", role: "Associate", dept: "Support", team: "support", rule: "late", leaves: [d(-2)] },
-    { id: 7, name: "Sana", role: "Associate", dept: "Support", team: "support", rule: "rota", leaves: [] },
-    { id: 11, name: "Anitha", role: "Associate", dept: "Support", team: "support", rule: "late", leaves: [d(-6)] },
-    { id: 3, name: "Karthik", role: "Analyst", dept: "Finance", team: "fin", rule: "general", leaves: [d(-10)] },
-    { id: 13, name: "Nisha", role: "Accountant", dept: "Finance", team: "fin", rule: "general", leaves: [] },
-    { id: 4, name: "Priya", role: "Coordinator", dept: "Admin", team: "fin", rule: "general", leaves: [d(-1)] },
-  ],
-};
+const LABELS = { employees: "Employees", departments: "Departments", teams: "Teams" };
+const NO_SHIFT = { name: "No shift assigned", workDays: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", brk: 1, desc: "Mon–Fri" };
+const EMPTY = { isAdmin: false, me: "", shifts: { none: NO_SHIFT }, tasks: [], teams: [], managers: [], employees: [] };
+const hueOf = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 
 const STATUS_OPTIONS = [
   ["all", "All statuses"],
@@ -110,7 +94,7 @@ const stdHours = (r) => ((toMin(r.end) - toMin(r.start) + 1440) % 1440) / 60 - r
 const timeRange = (r) => `${span(r.start, r.end)}${toMin(r.end) <= toMin(r.start) ? " (+1)" : ""}`;
 const weekTarget = (emp) => stdHours(emp.r) * (emp.r.rota ? 5 : emp.r.workDays.length);
 // Employee ID shown under the name (use `code` from your API if you have one, e.g. "EMP001")
-const empCode = (e) => e.code || `EMP${String(e.id).padStart(3, "0")}`;
+const empCode = (e) => e.code || "—";
 // hours between clock in and clock out, minus break
 const hoursOf = (inT, outT, brk) => Math.max(0, ((toMin(outT) - toMin(inT) + 1440) % 1440) / 60 - (Number(brk) || 0));
 // starting values of the edit form for one employee-day
@@ -122,64 +106,24 @@ const formFrom = (info, emp) => ({
   shE: info.shE || emp.r.end,
   std: String(Math.round((info.std != null ? info.std : stdHours(emp.r)) * 100) / 100),
 });
-// Admin edit (clock in/out, break, work done note) on top of the system-calculated day
-function applyEdit(info, ed, emp) {
-  if (!ed || (info.type !== "work" && info.type !== "missing")) return info;
-  const baseStd = info.std != null ? info.std : stdHours(emp.r);
-  const std = ed.std != null && ed.std !== "" && !isNaN(Number(ed.std)) ? Number(ed.std) : baseStd;
-  const hours = hoursOf(ed.inT, ed.outT, ed.brk);
-  const baseBrk = info.brk != null ? info.brk : emp.r.brk;
-  return {
-    ...info, type: "work", hours, std, ot: Math.max(0, hours - std),
-    inT: ed.inT, outT: ed.outT, brk: Number(ed.brk),
-    notes: ed.notes || "", status: info.status || "Pending",
-    extra: ed.extra || [],
-    shS: ed.shS || undefined, shE: ed.shE || undefined,
-    edited: info.type === "missing" || ed.inT !== info.inT || ed.outT !== info.outT || Number(ed.brk) !== Number(baseBrk) || std !== baseStd || (!!ed.shS && (ed.shS !== emp.r.start || ed.shE !== emp.r.end)),
-    calcHours: info.type === "work" ? info.hours : 0, // what the system calculated before the edit
-  };
-}
-
-/** Demo: split the day's hours over 1-3 tasks. Real data should come from the API as [{ task, hours }]. */
-function splitWork(hours, startIdx, tasks, extra) {
-  const n = Math.min(1 + extra, tasks.length);
-  const weights = [[1], [0.6, 0.4], [0.5, 0.3, 0.2]][n - 1];
-  let left = hours;
-  return weights.map((w, i) => {
-    const h = i === n - 1 ? left : Math.round(hours * w * 4) / 4;
-    left -= h;
-    const taskIdx = (startIdx + i) % tasks.length;
-    return { task: tasks[taskIdx], taskIdx, hours: h };
-  });
-}
-
-/** Shift rule -> what kind of day is this for this employee? (demo logic) */
-function getDayInfo(date, emp) {
+/** One employee-day, built from the saved entry, shift, leave and holidays */
+function getDayInfo(date, emp, entry) {
   const r = emp.r;
   const k = keyOf(date);
-  if (HOLIDAYS[k]) return { type: "holiday", label: HOLIDAYS[k] };
-
+  if (entry && entry.inT && entry.outT) {
+    return {
+      ...entry, type: "work", shS: entry.shS || undefined, shE: entry.shE || undefined,
+      works: (entry.works || []).map((w) => ({ ...w, hours: Number(w.hours) || 0, taskIdx: Math.max(0, emp.tasks.indexOf(w.task)) })),
+    };
+  }
+  if (emp.holidays[k]) return { type: "holiday", label: emp.holidays[k] };
   const weekNo = Math.floor((mondayOf(date) - new Date(2026, 0, 5)) / 6048e5);
   const isOff = r.rota
-    ? ROTA_OFF[(((weekNo + emp.id) % 3) + 3) % 3].includes(date.getDay())
+    ? ROTA_OFF[(((weekNo + emp.rotaOffset) % 3) + 3) % 3].includes(date.getDay())
     : !r.workDays.includes(date.getDay());
   if (isOff) return { type: "off" };
   if (emp.leaves.includes(k)) return { type: "leave" };
-
-  const std = stdHours(r);
-  const taskIdx = (date.getDate() + emp.id) % emp.tasks.length;
-  const task = emp.tasks[taskIdx];
-  const diff = Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate())) / 864e5);
-  if (diff > 0) return { type: "scheduled", std, task, taskIdx };
-  if (diff < 0 && (date.getDate() + emp.id) % 23 === 1) return { type: "missing", std, task, taskIdx }; // demo only
-
-  const hours = std + [0, 0.25, 0, 0.5, 0][(date.getDate() + emp.id) % 5];
-  // demo clock-in / clock-out (your API returns the real times); out = in + hours worked + break
-  const inM = toMin(r.start) + [0, -10, 5, 0, -5][(date.getDate() * 3 + emp.id) % 5];
-  const inT = hhmm(inM);
-  const outT = hhmm(inM + Math.round(hours * 60) + Math.round(r.brk * 60));
-  const works = splitWork(hours, taskIdx, emp.tasks, (date.getDate() + emp.id) % 3);
-  return { type: "work", hours, std, brk: r.brk, task, taskIdx, works, inT, outT, ot: hours - std, status: diff >= -2 ? "Pending" : "Approved" }; // today and the last 2 days stay Pending
+  return { type: date > TODAY ? "scheduled" : "missing", std: stdHours(r) };
 }
 
 function calcTotals(from, to, emp, infoOf) {
@@ -211,7 +155,7 @@ const attendanceOf = (a) => {
 
 /* ---------- Small components ---------- */
 const Avatar = ({ emp }) => (
-  <span className="ts-av" style={{ "--h": (emp.id * 67) % 360 }}>{emp.name.slice(0, 2).toUpperCase()}</span>
+  <span className="ts-av" style={{ "--h": hueOf(emp.id) }}>{emp.name.slice(0, 2).toUpperCase()}</span>
 );
 
 function Kpi({ label, value, sub, icon, tone, children }) {
@@ -305,16 +249,17 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
   const live = editing ? hoursOf(form.inT, form.outT, form.brk) : info.hours;
   const liveOt = Math.max(0, live - (editing ? Number(form.std) || 0 : std));
 
-  const save = () => {
+  const save = async () => {
     const f = editing ? form : formFrom(info, emp);
     if (!f.inT || !f.outT) return setErr("Enter both clock in and clock out.");
     if (!(Number(f.brk) >= 0)) return setErr("Break must be 0 or more hours.");
     if (!f.shS || !f.shE) return setErr("Enter both shift start and shift end.");
     if (!(Number(f.std) >= 0)) return setErr("Standard hours must be 0 or more.");
-    onSave(emp, day, {
+    const ok = await onSave(emp, day, {
       inT: f.inT, outT: f.outT, brk: Number(f.brk), shS: f.shS, shE: f.shE, std: f.std,
       notes: notes.trim(), extra: cleanExtra(),
     });
+    if (!ok) return;
     setEditing(false); setOpen([]); setErr("");
   };
 
@@ -346,7 +291,6 @@ function DayDetail({ emp, day, info, locked, onClose, onApprove, onSave, onReset
     if (editing) rows.push(["Hours worked", fmt(live)]);
     if (editing || info.type === "work") rows.push(["Overtime", !SHOW.ot ? "Hidden" : (editing ? liveOt : info.ot) > 0 ? `+${fmt(editing ? liveOt : info.ot)}` : "None", ["in", "out"]]);
   }
-  if (info.type === "scheduled") rows.push(["Planned work", info.task]);
   if (emp.teamName) rows.push();
 
   const shown = isShiftDay ? rows : rows.filter(([k]) => k === "Department" || k === "Shift" || k === "Team");
@@ -447,10 +391,10 @@ function ReviewDay({ emp, day, info, onApprove, onSave, canUpdate, canApprove })
   const setF = (patch) => setForm((f) => ({ ...f, ...patch }));
   const startEdit = () => { setForm(formFrom(info, emp)); setNotes(info.notes || ""); setErr(""); setEditing(true); };
   const cancel = () => { setEditing(false); setErr(""); };
-  const save = () => {
+  const save = async () => {
     if (!form.inT || !form.outT) return setErr("Enter both clock in and clock out.");
     if (!(Number(form.brk) >= 0)) return setErr("Break must be 0 or more hours.");
-    onSave(emp, day, { inT: form.inT, outT: form.outT, brk: Number(form.brk), notes: notes.trim() });
+    if (!(await onSave(emp, day, { inT: form.inT, outT: form.outT, brk: Number(form.brk), notes: notes.trim() }))) return;
     setEditing(false); setErr("");
   };
 
@@ -795,7 +739,7 @@ const readRole = () => {
 // what the signed-in person may see (set from permissions on every render)
 const SHOW = { ot: true, leave: true };
 
-export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP001", onAddTimesheet, role: roleProp, tab: tabProp }) {
+export default function Timesheet({ onAddTimesheet, tab: tabProp }) {
   const { hasPermission, setActiveOrganization } = usePermissionSystem();
   SHOW.ot = hasPermission("timesheets.view.overtime");
   SHOW.leave = hasPermission("timesheets.view.leave");
@@ -811,30 +755,23 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   const tab = tabProp || sp.get("tab") || "scheduler"; // Scheduler is the first page that opens
   const [showMine, setShowMine] = useState(false); // "My Timesheet" opens inside this page
   useEffect(() => setShowMine(false), [tab]); // sidebar click always goes back to Scheduler / Timesheets
-  const [storedRole, setStoredRole] = useState(readRole);
-  useEffect(() => {
-    const h = () => setStoredRole(readRole());
-    window.addEventListener("lv-role", h);
-    window.addEventListener("storage", h);
-    return () => { window.removeEventListener("lv-role", h); window.removeEventListener("storage", h); };
+  const [data, setData] = useState(EMPTY);
+  const [entries, setEntries] = useState({});
+  const [plans, setPlans] = useState([]);
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const reload = useCallback(async () => {
+    const [s, p] = await Promise.all([api.setup(), api.plans()]);
+    setData(s); setPlans(p); setReady(true);
   }, []);
-  const role = roleProp || storedRole;
-  // teams, people and plans live here so the Timesheet tab and the Scheduler tab always agree
-  const [teams, setTeams] = useState(config.teams || []);
-  const [people, setPeople] = useState(config.employees);
-  const [plans, setPlans] = useState(() => config.plans || seedPlans(config.employees));
-
-  // Users assigned on the "User Assignments" page (with their organization + department) show up here and in the Scheduler
-  const [assignments] = useAssignments();
+  useEffect(() => { reload().catch((e) => setLoadError(e.message)); }, [reload]);
+  // run a change, show the server's message if it fails
+  const run = async (fn) => {
+    try { await fn(); return true; } catch (e) { window.alert(e.message); return false; }
+  };
+  const { teams, employees: people } = data;
+  const config = useMemo(() => ({ shifts: data.shifts, tasks: data.tasks }), [data]);
   const [organizations] = useOrganizations();
-  const assignedPeople = useMemo(() => assignmentsToPeople(assignments, organizations), [assignments, organizations]);
-  useEffect(() => {
-    setPeople((prev) => {
-      const oldTeam = Object.fromEntries(prev.filter((p) => p.assignmentId != null).map((p) => [p.id, p.team]));
-      const base = prev.filter((p) => p.assignmentId == null);
-      return [...base, ...assignedPeople.map((p) => ({ ...p, team: oldTeam[p.id] || "" }))];
-    });
-  }, [assignedPeople]);
   const [org, setOrg] = useState("all");
   const [teamModal, setTeamModal] = useState(null); // null = closed, { team } = open (team null = create new)
   const hasTeams = teams.length > 0;
@@ -846,28 +783,33 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   const [empId, setEmpId] = useState("all");
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
-  const [approved, setApproved] = useState(() => new Set());
-  const [edits, setEdits] = useState({}); // admin edits per "empId:YYYY-MM-DD" (clock in/out, break, work done, notes)
   const [detail, setDetail] = useState(null); // { empId, day } of the clicked box
   const [reviewId, setReviewId] = useState(null); // empId whose "Approve N days" popup is open
 
-  const labels = { ...DEFAULT_CONFIG.labels, ...(config.labels || {}) };
+  const labels = LABELS;
   const emps = useMemo(
     () => people.map((e) => ({
       ...e,
-      r: config.shifts[e.rule],
+      r: config.shifts[e.rule] || NO_SHIFT,
       tasks: config.tasks,
       teamName: (teams.find((t) => t.id === e.team) || {}).name || "No team",
     })),
     [config, people, teams]
   );
-  const infoOf = useCallback((day, e) => {
-    const k = `${e.id}:${keyOf(day)}`;
-    const i = applyEdit(getDayInfo(day, e), edits[k], e);
-    return i.type === "work" && approved.has(k) ? { ...i, status: "Approved" } : i;
-  }, [approved, edits]);
-
   const [from, to] = useMemo(() => getRange(view, anchor), [view, anchor]);
+  const infoOf = useCallback((day, e) => getDayInfo(day, e, entries[`${e.id}:${keyOf(day)}`]), [entries]);
+  const put = (list) => setEntries((prev) => {
+    const next = { ...prev };
+    list.forEach((x) => { next[`${x.employee}:${x.date}`] = x; });
+    return next;
+  });
+  useEffect(() => {
+    let live = true;
+    api.entries(keyOf(mondayOf(from)), keyOf(addDays(mondayOf(to), 6)))
+      .then((list) => { if (live) put(list); })
+      .catch((e) => { if (live) setLoadError(e.message); });
+    return () => { live = false; };
+  }, [from, to, showMine]); // reload after returning from My Timesheet
 
   // people of the team that is open ("all" = everybody)
   const scoped = useMemo(() => emps.filter((e) => teamId === "all" || e.team === teamId), [emps, teamId]);
@@ -878,7 +820,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
     const base = scoped.filter((e) =>
       (dept === "all" || e.dept === dept) &&
       (org === "all" || e.org === org) &&
-      (empId === "all" || e.id === Number(empId)) &&
+      (empId === "all" || e.id === empId) &&
       `${e.name} ${e.teamName} ${e.org || ""}`.toLowerCase().includes(query.trim().toLowerCase()));
     const all = base.map((e) => calcTotals(from, to, e, infoOf));
     const keep = all.map((t) =>
@@ -890,24 +832,28 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   const move = (n) =>
     setAnchor(view === "week" ? addDays(anchor, 7 * n) : new Date(anchor.getFullYear(), anchor.getMonth() + n, 1));
   const pick = (id) => { setEmpId(String(id)); setDept("all"); setStatus("all"); };
-  const approve = (people) => {
+  const sendApprove = (items) => run(async () => { if (items.length) put(await api.approve(items)); });
+  const approve = (group) => {
     if (!hasPermission("timesheets.approve.bulk")) return;
-    setApproved((prev) => {
-      const next = new Set(prev);
-      people.forEach((e) => daysBetween(from, to).forEach((day) => {
-        const i = infoOf(day, e);
-        if (i.type === "work" && i.status === "Pending") next.add(`${e.id}:${keyOf(day)}`);
-      }));
-      return next;
-    });
+    sendApprove(group.flatMap((e) => daysBetween(from, to)
+      .filter((day) => { const i = infoOf(day, e); return i.type === "work" && i.status === "Pending"; })
+      .map((day) => ({ employee: e.id, date: keyOf(day) }))));
   };
 
   const openTeam = (id) => { setTeamId(id); setEmpId("all"); setDept("all"); setStatus("all"); setQuery(""); };
   const openDay = useCallback((eid, day) => { if (hasPermission("timesheets.details")) setDetail({ empId: eid, day }); }, [hasPermission]);
   const closeDay = useCallback(() => setDetail(null), []);
-  const approveDay = (e, day) => { if (hasPermission("timesheets.approve")) setApproved((prev) => new Set(prev).add(`${e.id}:${keyOf(day)}`)); };
-  const saveEdit = (e, day, data) => { if (hasPermission("timesheets.update")) setEdits((prev) => ({ ...prev, [`${e.id}:${keyOf(day)}`]: { ...prev[`${e.id}:${keyOf(day)}`], ...data } })); };
-  const resetEdit = (e, day) => { if (hasPermission("timesheets.reset")) setEdits((prev) => { const n = { ...prev }; delete n[`${e.id}:${keyOf(day)}`]; return n; }); };
+  const approveDay = (e, day) => { if (hasPermission("timesheets.approve")) sendApprove([{ employee: e.id, date: keyOf(day) }]); };
+  const saveEdit = async (e, day, form) => hasPermission("timesheets.update") &&
+    run(async () => put([await api.saveEntry({ ...form, employee: e.id, date: keyOf(day) })]));
+  const resetEdit = (e, day) => {
+    if (!hasPermission("timesheets.reset")) return;
+    run(async () => {
+      const res = await api.reset({ employee: e.id, date: keyOf(day) });
+      if (res.removed) setEntries((prev) => { const n = { ...prev }; delete n[`${e.id}:${keyOf(day)}`]; return n; });
+      else put([res.entry]);
+    });
+  };
   const detailEmp = detail ? emps.find((e) => e.id === detail.empId) : null;
   const reviewEmp = reviewId != null ? emps.find((e) => e.id === reviewId) : null;
   const reviewDays = useMemo(
@@ -917,28 +863,29 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   const approveAllOf = (e) => approve([e]);
   // close the popup automatically once nothing is left to approve
   useEffect(() => { if (reviewId != null && reviewDays.length === 0) setReviewId(null); }, [reviewId, reviewDays]);
-  const isAdmin = role === "superadmin";
+  const isAdmin = data.isAdmin;
   const active = hasPermission("timesheets.view") && tab === "timesheet" ? "timesheet" : "scheduler";
   const canUpdateTimesheets = hasPermission("timesheets.update");
   const canCreateTimesheets = hasPermission("timesheets.create");
   const canApproveTimesheets = hasPermission("timesheets.approve");
-  const me = emps.find((e) => e.id === myEmployeeId || `EMP${String(e.id).padStart(3, "0")}` === myEmployeeId) || emps[0];
+  const me = emps.find((e) => e.id === data.me) || { id: data.me, name: "Admin", team: "", country: "IN", holidays: {} };
 
-  const saveTeam = ({ id, name, lead, members }) => {
+  const saveTeam = ({ id, ...body }) => {
     if (id ? !hasPermission("scheduler.teams.update") : !hasPermission("scheduler.teams.create")) return;
-    const tid = id || `team-${Date.now().toString(36)}`;
-    setTeams((prev) => (id ? prev.map((t) => (t.id === id ? { ...t, name, lead } : t)) : [...prev, { id: tid, name, lead }]));
-    setPeople((prev) => prev.map((e) => (members.includes(e.id) ? { ...e, team: tid } : e.team === tid ? { ...e, team: "" } : e)));
-    setTeamModal(null);
+    run(async () => { await api.saveTeam(id, body); await reload(); setTeamModal(null); });
   };
   const deleteTeam = (id) => {
     if (!hasPermission("scheduler.teams.delete")) return;
-    setTeams((prev) => prev.filter((t) => t.id !== id));
-    setPeople((prev) => prev.map((e) => (e.team === id ? { ...e, team: "" } : e)));
-    if (teamId === id) setTeamId("all");
-    setTeamModal(null);
+    run(async () => { await api.deleteTeam(id); await reload(); if (teamId === id) setTeamId("all"); setTeamModal(null); });
   };
   const openTeamModal = (team) => { if (team ? hasPermission("scheduler.teams.update") : hasPermission("scheduler.teams.create")) setTeamModal({ team }); };
+  const actions = {
+    savePlan: (id, body) => run(async () => { if (id) await api.updatePlan(id, body); else await api.createPlan(body); setPlans(await api.plans()); }),
+    deletePlan: (id) => run(async () => { await api.deletePlan(id); setPlans(await api.plans()); }),
+    ackPlan: (id) => run(async () => { await api.ackPlan(id); setPlans(await api.plans()); }),
+    saveManager: (id, body) => run(async () => { await api.saveManager(id, body); await reload(); }),
+    deleteManager: (id) => run(async () => { await api.deleteManager(id); await reload(); }),
+  };
   const teamModalEl = teamModal && (
     <TeamModal team={teamModal.team} people={emps} teams={teams} onSave={saveTeam} onDelete={deleteTeam} onClose={() => setTeamModal(null)} canCreate={hasPermission("scheduler.teams.create")} canUpdate={hasPermission("scheduler.teams.update")} canDelete={hasPermission("scheduler.teams.delete")} />
   );
@@ -965,10 +912,13 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
     </div>
   );
 
+  if (loadError) return <div className="ts-wrap"><div className="ts-empty">Could not load data: {loadError}</div></div>;
+  if (!ready) return <div className="ts-wrap"><div className="ts-empty">Loading…</div></div>;
+
   if (showMine) {
     return (
       <div className="ts-wrap">
-        <EmployeeTimesheet employeeId={myEmployeeId} onAddTimesheet={onAddTimesheet} onBack={() => setShowMine(false)} />
+        <EmployeeTimesheet onAddTimesheet={onAddTimesheet} onBack={() => setShowMine(false)} />
       </div>
     );
   }
@@ -976,7 +926,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
   if (active === "scheduler") {
     return (
       <div className="ts-wrap">
-        <Scheduler role={hasPermission("scheduler.view") ? "superadmin" : role} me={me} people={emps} teams={teams} plans={plans} setPlans={setPlans} onTeam={openTeamModal} onMine={() => setShowMine(true)} />
+        <Scheduler role={isAdmin ? "superadmin" : "employee"} me={me} people={emps} teams={teams} plans={plans} managers={data.managers} actions={actions} onTeam={openTeamModal} onMine={() => setShowMine(true)} />
         {teamModalEl}
       </div>
     );
@@ -994,7 +944,7 @@ export default function Timesheet({ config = DEFAULT_CONFIG, myEmployeeId = "EMP
             : "Hours, leave and overtime for everyone, filled automatically from each person's shift."}
         </p>
         <div className="ts-shifts">
-          {Object.values(config.shifts).map((r) => (
+          {Object.values(config.shifts).filter((r) => r.name !== NO_SHIFT.name).map((r) => (
             <span className="ts-chip" key={r.name}>
               <b>{r.name}</b> {timeRange(r)}, {r.desc}
             </span>

@@ -3,7 +3,7 @@
    One place that collects numbers from every HR Operations tab.
 
    LIVE sources (read straight from your app):
-     - Scheduler  -> seedPlans / SHIFTS / PLAN_TYPES (imported from ./Scheduler)
+     - Scheduler  -> SHIFTS / PLAN_TYPES (imported from ./Scheduler)
      - Job Portal -> localStorage "jp:jobs" and "jp:applicants"
 
    SNAPSHOT sources (same seed data as the module files):
@@ -12,7 +12,7 @@
      see it. When your API is ready, pass real data:
          buildReportData({ leaveRequests, payslips, goals, exits, ... })
    ===================================================================== */
-import { seedPlans, SHIFTS, PLAN_TYPES } from "./Scheduler";
+import { SHIFTS, PLAN_TYPES } from "./Scheduler";
 
 /* ---------- tiny helpers ---------- */
 const NOW = new Date();
@@ -27,7 +27,6 @@ const sum = (a, f = (x) => x) => a.reduce((s, x) => s + f(x), 0);
 const r1 = (n) => Math.round(n * 10) / 10;
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const countBy = (arr, f) => arr.reduce((m, x) => { const k = f(x); m[k] = (m[k] || 0) + 1; return m; }, {});
-const readLS = (key, fallback) => { try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : fallback; } catch { return fallback; } };
 const rel = (offset) => keyOf(addDays(TODAY, offset));
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -36,154 +35,35 @@ const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
    ===================================================================== */
 
 /* ---- Timesheet.js ---- */
-const TS_HOLIDAYS = { "2026-10-02": "Gandhi Jayanti", "2026-10-20": "Dussehra", "2026-11-08": "Diwali", "2026-12-25": "Christmas" };
+const TS_HOLIDAYS = {};
 const ROTA_OFF = [[0, 1], [2], [6, 0]];
-const TS_SHIFTS = {
-  general: { workDays: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", brk: 1 },
-  early: { workDays: [1, 2, 3, 4, 5, 6], start: "06:00", end: "14:00", brk: 0.5 },
-  late: { workDays: [1, 2, 3, 4, 5, 6], start: "14:00", end: "22:00", brk: 0.5 },
-  rota: { rota: true, start: "09:00", end: "18:00", brk: 1 },
-};
-const TS_TEAMS = [
-  { id: "ops", name: "Operations Team", lead: 1 },
-  { id: "sales", name: "Sales Team", lead: 8 },
-  { id: "support", name: "Support Team", lead: 12 },
-  { id: "fin", name: "Finance & Admin Team", lead: 3 },
-];
-const TS_EMPLOYEES = [
-  { id: 1, name: "Arun", role: "Team Lead", dept: "Operations", team: "ops", rule: "general", leaves: [rel(6)] },
-  { id: 5, name: "Meena", role: "Supervisor", dept: "Operations", team: "ops", rule: "early", leaves: [rel(1)] },
-  { id: 9, name: "Lakshmi", role: "Associate", dept: "Operations", team: "ops", rule: "early", leaves: [rel(-4)] },
-  { id: 14, name: "Hari", role: "Associate", dept: "Operations", team: "ops", rule: "late", leaves: [] },
-  { id: 8, name: "Vikram", role: "Manager", dept: "Sales", team: "sales", rule: "rota", leaves: [rel(1)] },
-  { id: 2, name: "Divya", role: "Executive", dept: "Sales", team: "sales", rule: "general", leaves: [rel(-1)] },
-  { id: 10, name: "Suresh", role: "Executive", dept: "Sales", team: "sales", rule: "general", leaves: [rel(3)] },
-  { id: 12, name: "Bala", role: "Team Lead", dept: "Support", team: "support", rule: "general", leaves: [] },
-  { id: 6, name: "Ravi", role: "Associate", dept: "Support", team: "support", rule: "late", leaves: [rel(-2)] },
-  { id: 7, name: "Sana", role: "Associate", dept: "Support", team: "support", rule: "rota", leaves: [] },
-  { id: 11, name: "Anitha", role: "Associate", dept: "Support", team: "support", rule: "late", leaves: [rel(-6)] },
-  { id: 3, name: "Karthik", role: "Analyst", dept: "Finance", team: "fin", rule: "general", leaves: [rel(-10)] },
-  { id: 13, name: "Nisha", role: "Accountant", dept: "Finance", team: "fin", rule: "general", leaves: [] },
-  { id: 4, name: "Priya", role: "Coordinator", dept: "Admin", team: "fin", rule: "general", leaves: [] },
-];
-
+const TS_SHIFTS = {};
+const TS_TEAMS = [];
+const TS_EMPLOYEES = [];
 /* ---- Leavepermission.js ---- */
-const LEAVE_HOLIDAYS = [
-  { date: "2026-01-14", name: "Pongal", type: "Regional" }, { date: "2026-01-15", name: "Thiruvalluvar Day", type: "Regional" },
-  { date: "2026-01-26", name: "Republic Day", type: "National" }, { date: "2026-03-08", name: "Maha Shivaratri", type: "Regional" },
-  { date: "2026-04-14", name: "Tamil New Year", type: "Regional" }, { date: "2026-08-15", name: "Independence Day", type: "National" },
-  { date: "2026-10-02", name: "Gandhi Jayanti", type: "National" },
-];
-const LEAVE_REQUESTS = [
-  { id: 1, name: "Ananya S", team: "Frontend Team", department: "Engineering", date: "2026-09-14", duration: 1.5, reason: "Doctor appointment", status: "Pending", used: 4.5, limit: 12 },
-  { id: 2, name: "Ravi Kumar", team: "Backend Team", department: "Engineering", date: "2026-09-14", duration: 1.5, reason: "Personal work", status: "Approved", used: 3, limit: 12 },
-  { id: 3, name: "Priya Sharma", team: "HR Team", department: "HR", date: "2026-09-13", duration: 2, reason: "Bank work", status: "Rejected", used: 2, limit: 12 },
-  { id: 4, name: "Karthik T", team: "Accounts Team", department: "Finance", date: "2026-09-12", duration: 2, reason: "Personal errand", status: "Pending", used: 1.5, limit: 12 },
-  { id: 5, name: "Nithya S", team: "Operations Team", department: "Operations", date: "2026-09-11", duration: 1, reason: "School meeting", status: "Approved", used: 2, limit: 12 },
-  { id: 6, name: "Arun P", team: "Frontend Team", department: "Engineering", date: "2026-09-15", duration: 1.5, reason: "Medical appointment", status: "Pending", used: 3, limit: 12 },
-];
-const LEAVE_ASSIGNMENTS = [
-  { id: 1, set: "India – National Holidays", to: "Frontend Team", type: "Team", status: "Active" },
-  { id: 2, set: "United States – Federal Holidays", to: "Design Team", type: "Team", status: "Active" },
-  { id: 3, set: "India – Tamil Nadu", to: "Ravi Kumar", type: "Individual", status: "Active" },
-  { id: 4, set: "India – National Holidays", to: "Backend Team", type: "Team", status: "Upcoming" },
-  { id: 5, set: "United Kingdom – Public Holidays", to: "Priya Sharma", type: "Individual", status: "Active" },
-];
-const LEAVE_SET_COUNT = 4;
-
+const LEAVE_HOLIDAYS = [];
+const LEAVE_REQUESTS = [];
+const LEAVE_ASSIGNMENTS = [];
+const LEAVE_SET_COUNT = 0;
 /* ---- Payslip.js ---- */
-const PAYSLIP_ROWS = [
-  ["Janani S", "EMP001", "Engineering", 32000, 12000, 4500, 2400, 200, 300, "Approved", "Generated", "Sent", 1800],
-  ["Arun Kumar", "EMP002", "Design", 28000, 10000, 3500, 2100, 200, 150, "Approved", "Generated", "Not Sent", 0],
-  ["Meena P", "EMP003", "Product", 41000, 16000, 6000, 3000, 200, 500, "Pending approval", "Pending", "Not Sent", 0],
-  ["Karthik R", "EMP004", "Marketing", 30000, 12000, 4200, 2200, 200, 200, "Approved", "Generated", "Not Sent", 900],
-  ["Priya S", "EMP005", "HR", 26000, 10000, 3200, 1900, 200, 100, "Approved", "Pending", "Not Sent", 0],
-  ["Vijay T", "EMP006", "Sales", 29000, 11000, 5500, 2200, 200, 800, "Approved", "Generated", "Not Sent", 2400],
-  ["Nisha R", "EMP007", "Engineering", 27000, 10500, 3200, 2000, 200, 100, "Approved", "Pending", "Not Sent", 0],
-  ["Rahul M", "EMP008", "Design", 31000, 12000, 3800, 2300, 200, 250, "Approved", "Generated", "Not Sent", 0],
-  ["Divya K", "EMP009", "Product", 35000, 14000, 4800, 2600, 200, 300, "Missing timesheet", "Pending", "Not Sent", 0],
-  ["Sanjay V", "EMP010", "Sales", 33000, 12500, 4700, 2450, 200, 350, "Approved", "Generated", "Not Sent", 0],
-  ["Anita D", "EMP011", "HR", 25000, 9500, 3000, 1800, 200, 100, "Missing payroll data", "Pending", "Not Sent", 0],
-  ["Rohit B", "EMP012", "Marketing", 29000, 11000, 3900, 2100, 200, 250, "Approved", "Generated", "Failed", 0],
-].map(([name, id, department, basic, hra, special, pf, tax, other, approval, status, email, overtime]) => ({
-  name, id, department, approval, status, email, overtime,
-  gross: basic + hra + special + overtime,
-  deductions: pf + tax + other,
-}));
-
+const PAYSLIP_ROWS = [];
 /* ---- Performance.js ---- */
-const PERF_TEAMS = [
-  { id: "dev", name: "Development", color: "#315efb", onTime: 78 },
-  { id: "product", name: "Product", color: "#8a5cf6", onTime: 80 },
-  { id: "design", name: "Design", color: "#e16a9a", onTime: 86 },
-  { id: "marketing", name: "Marketing", color: "#e79a28", onTime: 83 },
-  { id: "qa", name: "QA", color: "#20a889", onTime: 90 },
-];
-const PERF_STAFF = [
-  ["Janani", "Frontend Developer", "dev", 4.5], ["Aravind", "Backend Developer", "dev", 4.0], ["Sneha", "UI/UX Designer", "dev", 4.2],
-  ["Karthik", "DevOps Engineer", "dev", 3.8], ["Priya", "QA Engineer", "dev", 4.5], ["Meera Shah", "Product Manager", "product", 4.2],
-  ["Rahul Verma", "Product Analyst", "product", 4.0], ["Aisha Khan", "Business Analyst", "product", 3.9], ["Dev Patel", "Product Operations", "product", 3.9],
-  ["Nisha Reddy", "Product Designer", "design", 4.4], ["Varun Pillai", "Visual Designer", "design", 4.2], ["Tara Bose", "UX Researcher", "design", 4.3],
-  ["Rohan Kulkarni", "Marketing Lead", "marketing", 4.1], ["Pooja Menon", "Content Strategist", "marketing", 3.9], ["Aman Gill", "Growth Marketer", "marketing", 3.8],
-  ["Ishita Sen", "Social Media Manager", "marketing", 3.8], ["Sanjay Rao", "QA Lead", "qa", 4.5], ["Divya Krishnan", "Automation Engineer", "qa", 4.4],
-  ["Naveen Thomas", "QA Analyst", "qa", 4.3],
-].map(([name, role, teamId, rating], i) => ({ i, name, role, teamId, rating }));
+const PERF_TEAMS = [];
+const PERF_STAFF = [];
 /* Same rule as seedReviews: first review is the Q3 quarterly one, every 5th (from 3rd) is still pending */
-const PERF_REVIEWS = PERF_STAFF.flatMap((e) => {
-  const types = ["Quarterly", "Monthly", ...(e.i % 3 === 0 ? ["Weekly"] : []), ...(e.i % 4 === 0 ? ["Yearly"] : [])];
-  return types.map((type, j) => ({
-    employee: e.name, teamId: e.teamId, type, current: j === 0,
-    rating: Math.round((e.rating + (j % 2 ? -0.2 : 0)) * 10) / 10,
-    status: j === 0 && e.i % 5 === 2 ? "Pending" : "Completed",
-  }));
-});
-
+const PERF_REVIEWS = [];
 /* ---- GoalsReview.js ---- */
-const GOAL_PEOPLE = [
-  { id: "e1", name: "Arun Kumar", department: "Engineering" }, { id: "e2", name: "Priya S", department: "Product" },
-  { id: "e3", name: "Meena V", department: "Engineering" }, { id: "e4", name: "Karthik R", department: "Product" },
-  { id: "e5", name: "Ananya Rao", department: "Design" }, { id: "e6", name: "Divya Nair", department: "Customer Success" },
-  { id: "e7", name: "Rohan Das", department: "HR" }, { id: "e8", name: "Isha Patel", department: "Engineering" },
-];
-const GOAL_TITLES = ["Improve API response time by 30%", "Launch employee onboarding flow", "Complete security training", "Increase user activation rate to 60%", "Reduce support resolution time by 20%", "Ship quarterly roadmap milestones", "Improve design system adoption", "Build a repeatable hiring process", "Increase test automation coverage", "Publish customer insights report", "Deliver manager enablement sessions", "Improve product discovery completion"];
-const GOAL_FLAGS = ["On Track", "At Risk", "Completed", "On Track", "At Risk", "On Track", "Completed", "On Track", "At Risk", "On Track", "On Track", "On Track"];
-const GOALS = Array.from({ length: 48 }, (_, index) => {
-  const person = GOAL_PEOPLE[index % GOAL_PEOPLE.length];
-  const flag = GOAL_FLAGS[index % 12];
-  const progress = flag === "Completed" ? 100 : flag === "On Track" ? [68, 74, 56, 82, 42][index % 5] : [30, 42, 22, 35][index % 4];
-  const status = progress >= 100 ? "Completed" : progress === 0 ? "Not Started" : flag === "At Risk" ? "At Risk" : "On Track";
-  return {
-    id: `G-${String(index + 1).padStart(3, "0")}`, title: GOAL_TITLES[index % GOAL_TITLES.length], owner: person.name, department: person.department,
-    type: index % 4 === 3 ? "Team" : "Individual", progress, status,
-    dueDate: `2026-${index % 3 === 0 ? "12" : index % 3 === 1 ? "11" : "10"}-${String(10 + ((index * 3) % 19)).padStart(2, "0")}`,
-  };
-});
-
+const GOALS = [];
 /* ---- Offboarding.js ---- */
 export const EXIT_CHECKLIST = [
   { key: "itAssets", label: "Assets returned" }, { key: "access", label: "Access revoked" }, { key: "knowledge", label: "Knowledge transfer" },
   { key: "finance", label: "Dues cleared" }, { key: "documents", label: "Documents collected" }, { key: "exitInterview", label: "Exit interview" },
 ];
 const done = (...k) => Object.fromEntries(EXIT_CHECKLIST.map((c) => [c.key, k.includes(c.key)]));
-const EXITS = [
-  { id: 1, empId: "EMP-0412", name: "Ravi Shankar", designation: "Senior Developer", department: "Engineering", exitType: "Resignation", reason: "Better opportunity", lastWorkingDay: "2026-12-04", checklist: done(), relievedOn: "", fnfAmount: 185000, fnfStatus: "Pending" },
-  { id: 2, empId: "EMP-0655", name: "Anitha K", designation: "HR Executive", department: "Human Resources", exitType: "Resignation", reason: "Higher studies", lastWorkingDay: "2026-10-31", checklist: done("itAssets", "access", "knowledge", "documents"), relievedOn: "", fnfAmount: 62000, fnfStatus: "Processing" },
-  { id: 3, empId: "EMP-0231", name: "Mohan Das", designation: "Accounts Manager", department: "Finance", exitType: "Resignation", reason: "Relocating", lastWorkingDay: "2026-10-10", checklist: done(...EXIT_CHECKLIST.map((c) => c.key)), relievedOn: "2026-10-10", fnfAmount: 240000, fnfStatus: "Paid" },
-  { id: 4, empId: "EMP-0788", name: "Preethi N", designation: "Sales Executive", department: "Sales", exitType: "Contract end", reason: "Contract completed", lastWorkingDay: "2026-11-04", checklist: done("itAssets"), relievedOn: "", fnfAmount: 28000, fnfStatus: "Pending" },
-];
-
+const EXITS = [];
 /* ---- Jobportal.js (fallback seed; live data comes from localStorage) ---- */
-const JOB_SEED = [
-  { id: 1, code: "JD-101", title: "Frontend Developer", department: "Engineering", openings: 2, deadline: "2026-11-05", status: "Open", urgent: true },
-  { id: 2, code: "JD-102", title: "HR Executive", department: "Human Resources", openings: 1, deadline: "2026-11-12", status: "Open", urgent: false },
-  { id: 3, code: "JD-103", title: "Accounts Intern", department: "Finance", openings: 3, deadline: "2026-10-20", status: "Closed", urgent: false },
-];
-const APPLICANT_SEED = [
-  { id: 1, jobId: 1, name: "Karthik Raj", isEmployee: true, status: "Shortlisted" }, { id: 2, jobId: 1, name: "Divya Lakshmi", isEmployee: false, status: "Applied" },
-  { id: 3, jobId: 2, name: "Suresh Kumar", isEmployee: false, status: "Applied" }, { id: 4, jobId: 1, name: "Meena Priya", isEmployee: true, status: "Applied" },
-  { id: 5, jobId: 3, name: "Harini S", isEmployee: false, status: "Hired" },
-];
-
+const JOB_SEED = [];
+const APPLICANT_SEED = [];
 /* =====================================================================
    SELECTORS
    ===================================================================== */
@@ -218,13 +98,13 @@ function rangeStats(from, to, employees, teams) {
       else if (i.type === "missing") t.missing++;
     });
     const base = t.workDays + t.leave + t.missing;
-    return { id: e.id, name: e.name, role: e.role, team: e.team, teamName: (teams.find((x) => x.id === e.team) || {}).name || "No team", ...t, attendance: base ? Math.round((100 * (t.workDays + t.leave)) / base) : 100 };
+    return { id: e.id, name: e.name, role: e.role, team: e.team, teamName: (teams.find((x) => x.id === e.team) || {}).name || "No team", ...t, attendance: base ? Math.round((100 * (t.workDays + t.leave)) / base) : 0 };
   });
   const roll = (list) => {
     const s = { hours: 0, ot: 0, leave: 0, missing: 0, pending: 0, workDays: 0 };
     list.forEach((p) => Object.keys(s).forEach((k) => { s[k] += p[k]; }));
     const base = s.workDays + s.leave + s.missing;
-    return { ...s, hours: r1(s.hours), ot: r1(s.ot), attendance: base ? Math.round((100 * (s.workDays + s.leave)) / base) : 100 };
+    return { ...s, hours: r1(s.hours), ot: r1(s.ot), attendance: base ? Math.round((100 * (s.workDays + s.leave)) / base) : 0 };
   };
   return {
     total: roll(perEmp),
@@ -249,9 +129,9 @@ function lastDays(n, employees) {
   return out;
 }
 
-/* Scheduler: real seedPlans from Scheduler.js */
+/* Scheduler: not connected, so there are no plans to report */
 function schedulerStats(employees, plansIn) {
-  const plans = plansIn || seedPlans(employees);
+  const plans = plansIn || [];
   const weekEnd = rel(6);
   const week = plans.filter((p) => p.date >= rel(0) && p.date <= weekEnd);
   const past = plans.filter((p) => p.date < rel(0));
@@ -284,8 +164,8 @@ export function buildReportData(overrides = {}) {
   const payslips = overrides.payslips || PAYSLIP_ROWS;
   const goals = overrides.goals || GOALS;
   const exits = overrides.exits || EXITS;
-  const jobs = overrides.jobs || readLS("jp:jobs", JOB_SEED);
-  const applicants = overrides.applicants || readLS("jp:applicants", APPLICANT_SEED);
+  const jobs = overrides.jobs || JOB_SEED;
+  const applicants = overrides.applicants || APPLICANT_SEED;
   const reviews = overrides.reviews || PERF_REVIEWS;
 
   /* ---- Workforce ---- */

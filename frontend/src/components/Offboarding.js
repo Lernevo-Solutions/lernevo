@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./Offboarding.css";
+import api from "../api";
 
-/* ---------- Sample data (backend API vandha replace pannunga) ---------- */
+/* ---------- Constants (keys must match offboarding.py) ---------- */
 const DEPARTMENTS = ["Engineering", "Human Resources", "Finance", "Sales", "Marketing", "Operations", "Design"];
 const EXIT_TYPES = ["Resignation", "Termination", "Retirement", "Contract end", "Mutual separation"];
 const FNF = ["Pending", "Processing", "Paid"];
@@ -12,16 +13,6 @@ const CHECKLIST = [
   { key: "finance", label: "Dues and loans cleared", owner: "Finance" },
   { key: "documents", label: "ID card and documents collected", owner: "HR" },
   { key: "exitInterview", label: "Exit interview done", owner: "HR" },
-];
-
-const list = (...done) => Object.fromEntries(CHECKLIST.map((c) => [c.key, done.includes(c.key)]));
-const ALL = CHECKLIST.map((c) => c.key);
-
-const initialEmployees = [
-  { id: 1, empId: "EMP-0412", name: "Ravi Shankar", email: "ravi@company.com", phone: "9884012345", designation: "Senior Developer", department: "Engineering", manager: "Arun Prakash", joinedOn: "2021-06-14", resignedOn: "2026-10-20", lastWorkingDay: "2026-12-04", exitType: "Resignation", reason: "Better opportunity", checklist: list(), relievedOn: "", fnfAmount: 185000, fnfStatus: "Pending", letters: { relieving: false, experience: false }, rating: 0, rehire: "Yes", feedback: "" },
-  { id: 2, empId: "EMP-0655", name: "Anitha K", email: "anitha@company.com", phone: "9790088112", designation: "HR Executive", department: "Human Resources", manager: "Lavanya R", joinedOn: "2023-02-01", resignedOn: "2026-09-15", lastWorkingDay: "2026-10-31", exitType: "Resignation", reason: "Higher studies", checklist: list("itAssets", "access", "knowledge", "documents"), relievedOn: "", fnfAmount: 62000, fnfStatus: "Processing", letters: { relieving: false, experience: false }, rating: 0, rehire: "Yes", feedback: "" },
-  { id: 3, empId: "EMP-0231", name: "Mohan Das", email: "mohan@company.com", phone: "9444123987", designation: "Accounts Manager", department: "Finance", manager: "Senthil Kumar", joinedOn: "2018-03-05", resignedOn: "2026-08-25", lastWorkingDay: "2026-10-10", exitType: "Resignation", reason: "Relocating to another city", checklist: list(...ALL), relievedOn: "2026-10-10", fnfAmount: 240000, fnfStatus: "Paid", letters: { relieving: true, experience: true }, rating: 4, rehire: "Yes", feedback: "Loved the team. Left only due to relocation." },
-  { id: 4, empId: "EMP-0788", name: "Preethi N", email: "preethi@company.com", phone: "9500455667", designation: "Sales Executive", department: "Sales", manager: "Karthik V", joinedOn: "2025-01-06", resignedOn: "2026-10-05", lastWorkingDay: "2026-11-04", exitType: "Contract end", reason: "Contract completed", checklist: list("itAssets"), relievedOn: "", fnfAmount: 28000, fnfStatus: "Pending", letters: { relieving: false, experience: false }, rating: 0, rehire: "Maybe", feedback: "" },
 ];
 
 const blank = { empId: "", name: "", email: "", phone: "", designation: "", department: "Engineering", manager: "", joinedOn: "", resignedOn: "", lastWorkingDay: "", exitType: "Resignation", reason: "", fnfAmount: 0, fnfStatus: "Pending" };
@@ -255,7 +246,7 @@ function Details({ emp, patch, onRelieve, onClose }) {
 
 /* ---------- Main page ---------- */
 export default function Offboarding() {
-  const [emps, setEmps] = useState(initialEmployees);
+  const [emps, setEmps] = useState([]);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("Notice Period"); // no "Everyone" tab, starts on first stage
   const [dept, setDept] = useState("All");
@@ -266,7 +257,26 @@ export default function Offboarding() {
   const [toast, setToast] = useState("");
 
   const notify = (m) => { setToast(m); setTimeout(() => setToast(""), 2500); };
-  const patch = (id, p) => setEmps((all) => all.map((e) => (e.id === id ? { ...e, ...p } : e)));
+  const pending = useRef({}); // id -> { data, timer }
+  const fail = (err) => notify(err.response?.data?.detail || "Request failed. Please try again.");
+  const load = () => api.get("offboarding/").then((r) => setEmps(r.data)).catch(fail);
+  useEffect(() => { load(); }, []);
+  const local = (id, p) => setEmps((all) => all.map((e) => (e.id === id ? { ...e, ...p } : e)));
+  const flush = (id, extra = {}) => {
+    clearTimeout(pending.current[id]?.timer);
+    const data = { ...pending.current[id]?.data, ...extra };
+    delete pending.current[id];
+    return api.patch(`offboarding/${id}/`, data).then(() => true).catch((err) => { fail(err); load(); return false; });
+  };
+  // update the screen at once, save after the user stops typing
+  const patch = (id, p) => {
+    local(id, p);
+    const item = pending.current[id] || { data: {} };
+    clearTimeout(item.timer);
+    Object.assign(item.data, p);
+    item.timer = setTimeout(() => flush(id), 800);
+    pending.current[id] = item;
+  };
   const active = modal?.id ? emps.find((e) => e.id === modal.id) : null;
 
   const count = (s) => emps.filter((e) => statusOf(e) === s).length;
@@ -294,18 +304,25 @@ export default function Offboarding() {
       .sort(sorters[sort]);
   }, [emps, q, status, dept, type, sort]);
 
-  const save = (data) => {
-    if (data.id) { patch(data.id, data); notify("Exit details updated"); }
-    else { setEmps([{ ...data, id: Date.now(), checklist: list(), relievedOn: "", letters: { relieving: false, experience: false }, rating: 0, rehire: "Yes", feedback: "" }, ...emps]); notify("Offboarding started"); }
-    setModal(null);
+  const save = async (data) => {
+    try {
+      if (data.id) await api.patch(`offboarding/${data.id}/`, data);
+      else await api.post("offboarding/", data);
+      await load(); setModal(null); notify(data.id ? "Exit details updated" : "Offboarding started");
+    } catch (err) { fail(err); }
   };
-  const relieve = (e) => {
+  const relieve = async (e) => {
     if (doneCount(e) < CHECKLIST.length) return notify("Complete all clearance items first");
     if (e.fnfStatus !== "Paid") return notify("Mark full and final settlement as Paid first");
-    patch(e.id, { relievedOn: today() });
-    notify(`${e.name} relieved`);
+    if (await flush(e.id, { relievedOn: today() })) { await load(); notify(`${e.name} relieved`); }
   };
-  const remove = (id) => { setEmps(emps.filter((e) => e.id !== id)); setModal(null); if (openId === id) setOpenId(null); notify("Record deleted"); };
+  const remove = async (id) => {
+    try {
+      clearTimeout(pending.current[id]?.timer); delete pending.current[id];
+      await api.delete(`offboarding/${id}/`);
+      await load(); setModal(null); if (openId === id) setOpenId(null); notify("Record deleted");
+    } catch (err) { fail(err); }
+  };
   const filtersOn = q || dept !== "All" || type !== "All";
   const clearFilters = () => { setQ(""); setDept("All"); setType("All"); };
 

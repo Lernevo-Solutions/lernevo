@@ -1,59 +1,32 @@
 import React, { useEffect, useMemo, useState } from "react";
 import "./Employeetimesheet.css";
+import http from "../api";
+
+async function call(url, method = "get", data) {
+  try {
+    return (await http({ url, method, data })).data;
+  } catch (e) {
+    throw new Error(e.response?.data?.detail || e.message);
+  }
+}
+
+const api = {
+  setup: () => call("timesheet/setup/"),
+  entries: (from, to) => call(`timesheet/entries/?from=${from}&to=${to}`),
+  saveEntry: (body) => call("timesheet/entries/save/", "post", body),
+  planWork: (body) => call("timesheet/entries/plan/", "post", body),
+};
 
 
-/* =====================  SAMPLE DATA (replace with API data)  ===================== */
-// Always the real current date (midnight), so "today" is never treated as a future day
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate());
-// Demo leave dates are relative to today (0 = today, -1 = yesterday, 1 = tomorrow...)
-const rel = (n) => {
-  const x = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() + n);
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
-};
-const TASKS = ["Project work", "Client meeting", "Code review", "Documentation", "Training", "Support tickets"];
-
+let TASKS = ["General work"]; // replaced by your organization's task list after loading
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-const SCHEDULES = {
-  india: { name: "India General Schedule", type: "Fixed / Static Schedule", workDays: [1, 2, 3, 4, 5, 6], start: "09:00", end: "18:00", breakMin: 60, tz: "Asia/Kolkata", shift: "General Day" },
-  us: { name: "US Support Schedule", type: "Fixed / Static Schedule", workDays: [2, 3, 4, 5, 6], start: "08:00", end: "17:00", breakMin: 60, tz: "America/New_York", shift: "US Day Shift" },
-  rota: { name: "Rotational Schedule", type: "Rotational Schedule", workDays: null, start: "09:00", end: "18:00", breakMin: 60, tz: "Asia/Kolkata", shift: "Rota Shift" },
-};
 const ROTA_OFF = [[0, 1], [2], [6, 0]]; // week 1: Sun+Mon, week 2: Tue, week 3: Sat+Sun
-
-// Real 2026 dates. `countries` decides which employees get that holiday (IN = India staff, US = US staff).
-const HOLIDAYS = [
-  { date: "2026-10-02", name: "Gandhi Jayanti", countries: ["IN"] },
-  { date: "2026-10-20", name: "Dussehra", countries: ["IN"] },
-  { date: "2026-11-08", name: "Diwali", countries: ["IN"] },
-  { date: "2026-11-26", name: "Thanksgiving", countries: ["US"] },
-  { date: "2026-12-25", name: "Christmas", countries: ["IN", "US"] },
-];
-// Only the holidays that apply to this employee's country (default India)
-const holidaysFor = (emp) => HOLIDAYS.filter((h) => h.countries.includes(emp.country || "IN")).sort((a, b) => a.date.localeCompare(b.date));
-
-const EMPLOYEES = [
-  { id: "EMP001", name: "Priya Sharma", dept: "Engineering", location: "Chennai", leaves: [rel(-6), rel(-20)] },
-  { id: "EMP002", name: "Arun Kumar", dept: "Engineering", location: "Chennai", leaves: [rel(6)] },
-  { id: "EMP003", name: "Divya R", dept: "Design", location: "Bengaluru", leaves: [rel(-1)] },
-  { id: "EMP004", name: "Karthik S", dept: "Engineering", location: "Bengaluru", leaves: [] },
-  { id: "EMP005", name: "Meena Iyer", dept: "HR", location: "Chennai", leaves: [rel(-3)] },
-  { id: "EMP006", name: "Vikram Das", dept: "Support", location: "New York", country: "US", leaves: [] },
-];
-// Schedule history per employee: the last entry whose `from` <= date is used (effective dating)
-const INITIAL_SCHEDULES = {
-  EMP001: [{ from: "2026-01-01", rule: "india" }],
-  EMP002: [{ from: "2026-01-01", rule: "india" }],
-  EMP003: [{ from: "2026-01-01", rule: "india" }],
-  EMP004: [{ from: "2026-01-01", rule: "india" }],
-  EMP005: [{ from: "2026-01-01", rule: "rota" }],
-  EMP006: [{ from: "2026-01-01", rule: "us" }],
-};
-// Optional overrides from your API ("EMP001|2026-10-05"). In this demo, status is derived from the date:
-// older than 2 days = Approved (a few Rejected), today + last 2 days = Pending, future = Scheduled.
-const INITIAL_APPROVED = [];
+const holidaysFor = (emp) => Object.entries(emp.holidays).map(([date, name]) => ({ date, name })).sort((a, b) => a.date.localeCompare(b.date));
+const isFilled = (i) => i.status !== "Scheduled" && i.status !== "Missing";
 
 /* =====================  HELPERS  ===================== */
 const keyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -68,7 +41,7 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m %
 const clock12 = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}`; };
 const timeSpan = (a, b) => `${clock12(a)} to ${clock12(b)}`;
 // worked days: clock-in to clock-out; scheduled days: the planned shift
-const dayTime = (i) => (i.status === "Scheduled" ? timeSpan(i.rule.start, i.rule.end) : timeSpan(i.in, i.out));
+const dayTime = (i) => (i.status === "Scheduled" ? timeSpan(i.rule.start, i.rule.end) : i.status === "Missing" ? "Missing" : timeSpan(i.in, i.out));
 const isoWeek = (d) => {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
@@ -84,81 +57,37 @@ const longDate = (d) => `${DOW[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth(
 // props that make any element clickable + keyboard friendly
 const press = (fn) => ({ role: "button", tabIndex: 0, onClick: fn, onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } } });
 
-const ruleAt = (emp, schedules, date) => {
+/** What is this day for this employee? Built from the shift, holidays, leave and saved entry */
+function getDay(emp, date, entries) {
   const k = keyOf(date);
-  let cur = schedules[emp.id][0];
-  schedules[emp.id].forEach((s) => { if (s.from <= k) cur = s; });
-  return SCHEDULES[cur.rule];
-};
-
-/** Demo only: split a day's hours over 1-3 tasks. Your API should return the real list: works = [{ task, hours }]. */
-function splitWork(hours, seed) {
-  const n = 1 + (seed % 3);
-  const weights = [[1], [0.6, 0.4], [0.5, 0.3, 0.2]][n - 1];
-  let left = hours;
-  return weights.map((w, i) => {
-    const h = i === n - 1 ? left : Math.round(hours * w * 4) / 4;
-    left -= h;
-    return { task: TASKS[(seed + i) % TASKS.length], hours: h };
-  });
-}
-
-/** Demo only: believable clock-in / clock-out, overtime and task for a worked day (your API returns the real values) */
-function demoDay(rule, n, date) {
-  const seed = date.getDate() * 7 + n * 3 + date.getMonth();
-  const inShift = [-10, 0, 5, 12, -5, 25, 8][seed % 7];
-  const outShift = [0, 30, -45, 90, 0, 150, 15, 60][seed % 8];
-  const start = toMin(rule.start) + inShift;
-  const end = toMin(rule.end) + outShift;
-  const hours = (end - start - rule.breakMin) / 60;
-  const std = shiftHours(rule);
-  return {
-    in: hhmm(start), out: hhmm(end), hours,
-    ot: Math.max(0, hours - std),
-    late: inShift > 10 ? inShift : 0,
-    short: hours < std - 0.25,
-    task: TASKS[seed % TASKS.length],
-    breakMin: rule.breakMin,
-    works: splitWork(hours, seed),
-  };
-}
-
-/** Schedule Rule -> what is this day for this employee? (no manual week-off selection) */
-function getDay(emp, date, schedules, approved, entries) {
-  const k = keyOf(date);
-  const rule = ruleAt(emp, schedules, date);
-  const hol = holidaysFor(emp).find((h) => h.date === k);
-  if (hol) return { type: "holiday", label: hol.name, rule };
-
-  const n = parseInt(emp.id.slice(3), 10);
-  const weekNo = Math.round((mondayOf(date) - new Date(2026, 0, 5)) / 6048e5);
-  const isOff = rule.workDays ? !rule.workDays.includes(date.getDay()) : ROTA_OFF[(((weekNo + n) % 3) + 3) % 3].includes(date.getDay());
-  if (isOff) return { type: "off", rule };
-  if (emp.leaves.includes(k)) return { type: "leave", rule };
-  const diff = Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - TODAY) / 864e5);
-  if (diff > 0) return { type: "work", rule, hours: shiftHours(rule), ot: 0, status: "Scheduled" };
-  const mine = entries && entries[`${emp.id}|${k}`]; // timesheet added / edited by the employee
-  if (mine) {
-    const hours = (toMin(mine.out) - toMin(mine.in) - mine.breakMin) / 60;
-    const late = toMin(mine.in) - toMin(rule.start);
+  const rule = emp.rule;
+  const mine = entries[k];
+  if (mine && mine.inT && mine.outT) {
+    const breakMin = Math.round(mine.brk * 60);
+    const late = toMin(mine.inT) - toMin(rule.start);
+    const works = mine.works && mine.works.length ? mine.works : [{ task: TASKS[0], hours: mine.hours }];
     return {
-      type: "work", rule, status: "Pending", in: mine.in, out: mine.out, hours, ot: Math.max(0, hours - shiftHours(rule)),
-      late: late > 10 ? late : 0, short: hours < shiftHours(rule) - 0.25, task: mine.works[0].task, breakMin: mine.breakMin, works: mine.works, notes: mine.notes,
+      type: "work", rule, status: mine.status, in: mine.inT, out: mine.outT, hours: mine.hours, ot: mine.ot,
+      late: late > 10 ? late : 0, short: mine.hours < mine.std - 0.25, breakMin, works, notes: mine.notes,
     };
   }
-  const status = approved.has(`${emp.id}|${k}`) ? "Approved"
-    : diff >= -2 ? "Pending"
-    : (date.getDate() + n) % 11 === 0 ? "Rejected" : "Approved";
-  return { type: "work", rule, status, ...demoDay(rule, n, date) };
+  if (emp.holidays[k]) return { type: "holiday", label: emp.holidays[k], rule };
+  const weekNo = Math.floor((mondayOf(date) - new Date(2026, 0, 5)) / 6048e5);
+  const isOff = rule.rota ? ROTA_OFF[(((weekNo + emp.rotaOffset) % 3) + 3) % 3].includes(date.getDay()) : !rule.workDays.includes(date.getDay());
+  if (isOff) return { type: "off", rule };
+  if (emp.leaves.includes(k)) return { type: "leave", rule };
+  if (date >= TODAY) return { type: "work", rule, hours: shiftHours(rule), ot: 0, status: "Scheduled" };
+  return { type: "work", rule, hours: 0, ot: 0, status: "Missing" };
 }
 
-function summarize(emp, from, to, schedules, approved, entries) {
+function summarize(emp, from, to, entries) {
   const s = { scheduled: 0, worked: 0, logged: 0, ot: 0, leave: 0, off: 0, holiday: 0, workDays: 0, filled: 0, pending: 0, rejected: 0, approvedDays: 0, missing: 0 };
   eachDay(from, to).forEach((d) => {
-    const i = getDay(emp, d, schedules, approved, entries);
+    const i = getDay(emp, d, entries);
     if (i.type === "work") {
       s.workDays++; s.scheduled += shiftHours(i.rule);
-      if (i.status !== "Scheduled") {
+      if (i.status === "Missing") s.missing++;
+      if (isFilled(i)) {
         s.filled++; s.logged += i.hours; s.ot += i.ot;
         if (i.status === "Pending") s.pending++;
         if (i.status === "Rejected") s.rejected++;
@@ -172,17 +101,17 @@ function summarize(emp, from, to, schedules, approved, entries) {
   return s;
 }
 
-function downloadCsv(emp, from, to, schedules, approved, entries) {
+function downloadCsv(emp, from, to, entries) {
   const rows = [["Date", "Day", "Type", "Status", "Clock in", "Clock out", "Hours", "Overtime", "Task"]];
   eachDay(from, to).forEach((d) => {
-    const i = getDay(emp, d, schedules, approved, entries);
-    const worked = i.type === "work" && i.status !== "Scheduled";
+    const i = getDay(emp, d, entries);
+    const worked = i.type === "work" && isFilled(i);
     rows.push([keyOf(d), DOW[d.getDay()], i.type, i.status || i.label || "", worked ? i.in : "", worked ? i.out : "", worked ? hrs(i.hours) : 0, worked ? hrs(i.ot) : 0, worked ? i.works.map((w) => w.task).join(" / ") : ""]);
   });
   const blob = new Blob([rows.map((r) => r.join(",")).join("\n")], { type: "text/csv" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `timesheet-${emp.id}-${MONTHS[from.getMonth()]}-${from.getFullYear()}.csv`;
+  a.download = `timesheet-${emp.code}-${MONTHS[from.getMonth()]}-${from.getFullYear()}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
 }
@@ -199,10 +128,10 @@ function StatCard({ icon, tone, value, label }) {
   );
 }
 
-function WeekView({ emp, anchor, schedules, approved, entries, statusFilter, onOpen }) {
+function WeekView({ emp, anchor, entries, statusFilter, onOpen }) {
   const mon = mondayOf(anchor);
   const days = eachDay(mon, addDays(mon, 6));
-  const infos = days.map((d) => getDay(emp, d, schedules, approved, entries));
+  const infos = days.map((d) => getDay(emp, d, entries));
   const scheduled = infos.reduce((s, i) => s + (i.type === "work" ? shiftHours(i.rule) : 0), 0);
   const worked = infos.reduce((s, i) => s + (i.type === "work" && i.status === "Approved" ? i.hours : 0), 0);
   const overtime = infos.reduce((s, i) => s + (i.type === "work" && i.status !== "Scheduled" ? i.ot : 0), 0);
@@ -240,10 +169,10 @@ function WeekView({ emp, anchor, schedules, approved, entries, statusFilter, onO
   );
 }
 
-function MonthView({ emp, anchor, schedules, approved, entries, statusFilter, onOpen }) {
+function MonthView({ emp, anchor, entries, statusFilter, onOpen }) {
   const [from, to] = monthRange(anchor);
   const days = eachDay(from, to);
-  const s = summarize(emp, from, to, schedules, approved, entries);
+  const s = summarize(emp, from, to, entries);
   const rows = [
     ["Total Working Hours", `${hrs(s.logged)} hrs`, ""], ["Regular Hours", `${hrs(s.logged - s.ot)} hrs`, ""], ["Overtime", `${hrs(s.ot)} hrs`, "warn"],
     ["Leave Days", s.leave, "warn"], ["Week-Off Days", s.off, ""], ["Holidays", s.holiday, "bad"],
@@ -255,7 +184,7 @@ function MonthView({ emp, anchor, schedules, approved, entries, statusFilter, on
         {DOW.map((d) => <div key={d} className="et-cal__head">{d}</div>)}
         {Array.from({ length: from.getDay() }).map((_, n) => <div key={`b${n}`} className="et-day et-day--blank" />)}
         {days.map((d) => {
-          const i = getDay(emp, d, schedules, approved, entries);
+          const i = getDay(emp, d, entries);
           const dim = statusFilter !== "All" && i.type === "work" && i.status !== statusFilter;
           const tone = i.type === "work" ? i.status.toLowerCase() : i.type;
           return (
@@ -302,10 +231,10 @@ function Modal({ label, onClose, children }) {
 /** Everything about one day: opens when a day box is clicked */
 function DayDetail({ emp, date, info, plan, onClose, onEdit, onPlan }) {
   const r = info.rule;
-  const worked = info.type === "work" && info.status !== "Scheduled";
+  const worked = info.type === "work" && isFilled(info);
   const tone = info.type === "work" ? info.status.toLowerCase() : info.type;
   const statusText = info.type === "work" ? info.status : info.type === "off" ? "Week off" : info.type === "leave" ? "On leave" : `Holiday: ${info.label}`;
-  const rows = [["Schedule", r.name], ["Shift", r.shift]];
+  const rows = [["Schedule", r.name], ["Shift time", `${r.start} – ${r.end}`]];
   if (info.type === "work" && !worked) rows.push(["Planned time", `${r.start} → ${r.end}`], ["Break", `${r.breakMin} min`], ["Planned hours", `${hrs(info.hours)}h`]);
   if (worked) {
     rows.push(
@@ -320,7 +249,7 @@ function DayDetail({ emp, date, info, plan, onClose, onEdit, onPlan }) {
     <Modal label={`Timesheet for ${longDate(date)}`} onClose={onClose}>
       <div className="et-md-head">
         <span className="et-av">{emp.name.split(" ").map((p) => p[0]).join("").slice(0, 2)}</span>
-        <div><b>{emp.name}</b><small>{emp.id} · {emp.dept}</small></div>
+        <div><b>{emp.name}</b><small>{emp.code} · {emp.dept}</small></div>
       </div>
       <div className="et-md-date">{longDate(date)}</div>
       <span className={`et-stp et-stp--${tone}`}>{statusText}</span>
@@ -330,7 +259,7 @@ function DayDetail({ emp, date, info, plan, onClose, onEdit, onPlan }) {
       {worked && (
         <div className="et-md-work">
           <h4>Work done</h4>
-          <ul>{info.works.map((w) => <li key={w.task}><span className="et-wcell__task">{w.task}</span><b>{hrs(w.hours)}h</b></li>)}</ul>
+          <ul>{info.works.map((w, n) => <li key={n}><span className="et-wcell__task">{w.task}</span><b>{hrs(w.hours)}h</b></li>)}</ul>
           {info.notes && <p className="et-md-notes">"{info.notes}"</p>}
         </div>
       )}
@@ -339,16 +268,16 @@ function DayDetail({ emp, date, info, plan, onClose, onEdit, onPlan }) {
           <div className="et-md-work">
             <h4>Planned work</h4>
             {plan && plan.length
-              ? <ul>{plan.map((w) => <li key={w.task}><span className={`et-chip ${taskCls(w.task)}`}>{w.task}</span><b>{fmtHM(w.hours)}</b></li>)}</ul>
+              ? <ul>{plan.map((w, n) => <li key={n}><span className={`et-chip ${taskCls(w.task)}`}>{w.task}</span><b>{fmtHM(w.hours)}</b></li>)}</ul>
               : <p className="et-md-notes">Nothing planned yet.</p>}
           </div>
           <button type="button" className="et-btn et-btn--white et-md-act" onClick={() => onPlan(date)}>{plan && plan.length ? "Edit plan" : "＋ Plan work"}</button>
         </>
       )}
       {info.status === "Rejected" && <p className="et-md-warn">This timesheet was rejected. Please correct it and submit again.</p>}
-      {worked && (info.status === "Pending" || info.status === "Rejected") && (
+      {date >= mondayOf(TODAY) && date <= TODAY && info.type === "work" && info.status !== "Approved" && (
         <button type="button" className="et-btn et-btn--white et-md-act" onClick={() => onEdit(date)}>
-          {info.status === "Rejected" ? "Edit & resubmit" : "Edit timesheet"}
+          {worked ? "Edit timesheet" : "＋ Add timesheet"}
         </button>
       )}
     </Modal>
@@ -356,16 +285,16 @@ function DayDetail({ emp, date, info, plan, onClose, onEdit, onPlan }) {
 }
 
 /** Add / edit a timesheet. Calls onSave(entry) when valid. */
-function TimesheetForm({ emp, schedules, approved, entries, initialDate, onSave, onClose }) {
-  const first = getDay(emp, parseKey(initialDate), schedules, approved, entries);
-  const has = first.type === "work" && first.status !== "Scheduled";
+function TimesheetForm({ emp, entries, initialDate, onSave, onClose }) {
+  const first = getDay(emp, parseKey(initialDate), entries);
+  const has = first.type === "work" && isFilled(first);
   const [date, setDate] = useState(initialDate);
   const [inT, setInT] = useState(has ? first.in : first.rule.start);
   const [outT, setOutT] = useState(has ? first.out : first.rule.end);
   const [brk, setBrk] = useState(String(has ? first.breakMin : first.rule.breakMin));
   const [rows, setRows] = useState(has && first.works.length > 1
     ? first.works.map((w) => ({ task: w.task, hours: String(w.hours) }))
-    : [{ task: has ? first.works[0].task : TASKS[0], hours: "" }]);
+    : [{ task: has ? first.works[0].task : "", hours: "" }]);
   const [notes, setNotes] = useState(has && first.notes ? first.notes : "");
   const [error, setError] = useState("");
 
@@ -373,21 +302,22 @@ function TimesheetForm({ emp, schedules, approved, entries, initialDate, onSave,
   const okTotal = Number.isFinite(total) && total > 0;
   const setRow = (n, patch) => setRows((rs) => rs.map((r, i) => (i === n ? { ...r, ...patch } : r)));
   const addRow = () => setRows((rs) => {
-    const next = TASKS.find((t) => !rs.some((r) => r.task === t)) || TASKS[0];
     const head = rs.length === 1 && okTotal ? [{ ...rs[0], hours: String(Math.round(total * 100) / 100) }] : rs;
-    return [...head, { task: next, hours: "" }];
+    return [...head, { task: "", hours: "" }];
   });
 
   const submit = () => {
     if (!date) return setError("Pick a date.");
     const d = parseKey(date);
     if (d > TODAY) return setError("You can't fill a timesheet for a future day.");
-    const info = getDay(emp, d, schedules, approved, entries);
+    const info = getDay(emp, d, entries);
+    if (d < mondayOf(TODAY)) return setError("That week is locked.");
     if (info.type !== "work") return setError(`That day is a ${info.type === "off" ? "week off" : info.type === "leave" ? "leave day" : "holiday"}, so no timesheet is needed.`);
     if (info.status === "Approved") return setError("That day is already approved and can't be changed.");
     if (!inT || !outT) return setError("Enter clock-in and clock-out time.");
     if (toMin(outT) <= toMin(inT)) return setError("Clock-out must be after clock-in.");
     if (!okTotal) return setError("Break is longer than the time worked.");
+    if (rows.some((r) => !r.task.trim())) return setError("Type the task name.");
     let works;
     if (rows.length === 1) works = [{ task: rows[0].task, hours: total }];
     else {
@@ -413,9 +343,8 @@ function TimesheetForm({ emp, schedules, approved, entries, initialDate, onSave,
           <span className="et-form__lbl">Work done · <b>{okTotal ? `${hrs(total)}h` : "—"}</b></span>
           {rows.map((r, n) => (
             <div className="et-form__task" key={n}>
-              <select value={r.task} onChange={(e) => setRow(n, { task: e.target.value })} aria-label="Task">
-                {TASKS.map((t) => <option key={t}>{t}</option>)}
-              </select>
+              <input type="text" list="et-tasks" maxLength={80} placeholder="Type the task" aria-label="Task" value={r.task} onChange={(e) => { setRow(n, { task: e.target.value }); setError(""); }} />
+              <datalist id="et-tasks">{TASKS.map((t) => <option key={t} value={t} />)}</datalist>
               {rows.length > 1
                 ? <input type="number" min="0" step="0.25" placeholder="hrs" aria-label="Hours" value={r.hours} onChange={(e) => setRow(n, { hours: e.target.value })} />
                 : <span className="et-form__all">{okTotal ? `${hrs(total)}h` : ""}</span>}
@@ -438,13 +367,14 @@ function TimesheetForm({ emp, schedules, approved, entries, initialDate, onSave,
 /** Plan what you will work on for an upcoming day */
 function PlanForm({ date, info, plan, onSave, onClear, onClose }) {
   const std = info.hours; // shift hours available that day
-  const [rows, setRows] = useState(plan && plan.length ? plan.map((w) => ({ task: w.task, hours: String(w.hours) })) : [{ task: TASKS[0], hours: String(std) }]);
+  const [rows, setRows] = useState(plan && plan.length ? plan.map((w) => ({ task: w.task, hours: String(w.hours) })) : [{ task: "", hours: String(std) }]);
   const [error, setError] = useState("");
   const sum = rows.reduce((a, r) => a + (Number(r.hours) || 0), 0);
   const setRow = (n, patch) => setRows((rs) => rs.map((r, i) => (i === n ? { ...r, ...patch } : r)));
-  const addRow = () => setRows((rs) => [...rs, { task: TASKS.find((t) => !rs.some((r) => r.task === t)) || TASKS[0], hours: String(Math.max(0, Math.round((std - sum) * 4) / 4) || "") }]);
+  const addRow = () => setRows((rs) => [...rs, { task: "", hours: String(Math.max(0, Math.round((std - sum) * 4) / 4) || "") }]);
   const save = () => {
-    const works = rows.map((r) => ({ task: r.task, hours: Number(r.hours) }));
+    if (rows.some((r) => !r.task.trim())) return setError("Type the task name.");
+    const works = rows.map((r) => ({ task: r.task.trim(), hours: Number(r.hours) }));
     if (works.some((w) => !(w.hours > 0))) return setError("Enter the hours for every task.");
     if (sum > std + 0.01) return setError(`Planned hours (${hrs(sum)}h) are more than the shift hours (${hrs(std)}h).`);
     onSave(works);
@@ -458,7 +388,8 @@ function PlanForm({ date, info, plan, onSave, onClear, onClose }) {
           <span className="et-form__lbl">What will you work on?</span>
           {rows.map((r, n) => (
             <div className="et-form__task" key={n}>
-              <select value={r.task} onChange={(e) => setRow(n, { task: e.target.value })} aria-label="Task">{TASKS.map((t) => <option key={t}>{t}</option>)}</select>
+              <input type="text" list="et-tasks" maxLength={80} placeholder="Type the task" aria-label="Task" value={r.task} onChange={(e) => { setRow(n, { task: e.target.value }); setError(""); }} />
+              <datalist id="et-tasks">{TASKS.map((t) => <option key={t} value={t} />)}</datalist>
               <input type="number" min="0" step="0.25" placeholder="hrs" aria-label="Hours" value={r.hours} onChange={(e) => { setRow(n, { hours: e.target.value }); setError(""); }} />
               {rows.length > 1 ? <button type="button" className="et-form__rm" aria-label="Remove task" onClick={() => setRows((rs) => rs.filter((_, i) => i !== n))}>×</button> : <span />}
             </div>
@@ -479,9 +410,9 @@ function PlanForm({ date, info, plan, onSave, onClear, onClose }) {
 }
 
 /** Work Planner tab: what am I going to do on the upcoming days */
-function Planner({ emp, schedules, approved, entries, plans, horizon, setHorizon, onPlan }) {
+function Planner({ emp, entries, plans, horizon, setHorizon, onPlan }) {
   const rows = eachDay(addDays(TODAY, 1), addDays(TODAY, horizon)).map((d) => ({
-    d, info: getDay(emp, d, schedules, approved, entries), plan: plans[`${emp.id}|${keyOf(d)}`],
+    d, info: getDay(emp, d, entries), plan: plans[keyOf(d)],
   }));
   const workRows = rows.filter((r) => r.info.type === "work");
   const planned = workRows.filter((r) => r.plan && r.plan.length);
@@ -515,9 +446,9 @@ function Planner({ emp, schedules, approved, entries, plans, horizon, setHorizon
               <li className={`et-row ${plan && plan.length ? "et-row--planned" : "et-row--open"}`}>
                 {tile}
                 <div className="et-row__main">
-                  <div className="et-row__top"><b>{info.rule.start} → {info.rule.end}</b><span>{info.rule.shift} · {fmtHM(info.hours)}</span></div>
+                  <div className="et-row__top"><b>{info.rule.start} → {info.rule.end}</b><span>{info.rule.name} · {fmtHM(info.hours)}</span></div>
                   {plan && plan.length
-                    ? <div className="et-row__chips">{plan.map((w) => <span key={w.task} className={`et-chip ${taskCls(w.task)}`}>{w.task} <b>{fmtHM(w.hours)}</b></span>)}</div>
+                    ? <div className="et-row__chips">{plan.map((w, n) => <span key={n} className={`et-chip ${taskCls(w.task)}`}>{w.task} <b>{fmtHM(w.hours)}</b></span>)}</div>
                     : <div className="et-row__empty">Nothing planned yet</div>}
                 </div>
                 <button type="button" className="et-btn et-btn--plain" onClick={() => onPlan(keyOf(d))}>{plan && plan.length ? "Edit plan" : "＋ Plan work"}</button>
@@ -566,77 +497,86 @@ function HolidayList({ emp }) {
 }
 
 /* =====================  MAIN PAGE — single employee, own data only  ===================== */
-// onAddTimesheet(entry) is optional: it is called after the employee submits a timesheet, so you can save it to your API.
+// The logged-in user comes from the token; data is loaded from and saved to the backend.
 // onBack is optional: when given, a "Back" button is shown.
-export default function EmployeeTimesheet({ employeeId = "EMP001", onAddTimesheet, onBack }) {
-  // Real app: employeeId comes from the logged-in session, and your API must return ONLY this user's data.
-  const emp = EMPLOYEES.find((e) => e.id === employeeId);
-
+export default function EmployeeTimesheet({ onAddTimesheet, onBack }) {
+  const [emp, setEmp] = useState(null);
+  const [loadError, setLoadError] = useState("");
   const [tab, setTab] = useState("timesheets");
   const [view, setView] = useState("week");
   const [anchor, setAnchor] = useState(TODAY);
   const [statusFilter, setStatusFilter] = useState("All");
-  const [entries, setEntries] = useState({}); // timesheets added / edited here, key "EMP001|2026-10-15"
+  const [entries, setEntries] = useState({}); // saved days, key "YYYY-MM-DD"
   const [form, setForm] = useState(null); // date key while the Add / Edit popup is open
   const [detail, setDetail] = useState(null); // Date while the details popup is open
   const [toast, setToast] = useState("");
   const [horizon, setHorizon] = useState(14); // planner: how many upcoming days to show
   const [planFor, setPlanFor] = useState(null); // date key while the Plan popup is open
-  // What the employee plans to work on, key "EMP001|2026-10-16" -> [{ task, hours }]. Demo: a few days are pre-planned.
-  const [plans, setPlans] = useState(() => {
-    const out = {};
-    if (!emp) return out;
-    let n = 0;
-    for (let k = 1; k <= 10 && n < 3; k++) {
-      const d = addDays(TODAY, k);
-      const info = getDay(emp, d, INITIAL_SCHEDULES, new Set(INITIAL_APPROVED), {});
-      if (info.type !== "work") continue;
-      const first = Math.round(info.hours * 0.6 * 4) / 4;
-      out[`${emp.id}|${keyOf(d)}`] = [{ task: TASKS[n % TASKS.length], hours: first }, { task: TASKS[(n + 2) % TASKS.length], hours: info.hours - first }];
-      n++;
-    }
-    return out;
-  });
   useEffect(() => {
     if (!toast) return undefined;
     const t = setTimeout(() => setToast(""), 3500);
     return () => clearTimeout(t);
   }, [toast]);
-  const approved = useMemo(() => new Set(INITIAL_APPROVED), []);
-  const schedules = INITIAL_SCHEDULES;
+  const put = (list) => setEntries((prev) => {
+    const next = { ...prev };
+    list.forEach((x) => { next[x.date] = x; });
+    return next;
+  });
+  useEffect(() => {
+    api.setup().then((data) => {
+      const me = data.employees.find((x) => x.id === data.me);
+      if (!me) throw new Error("No employee record for this login.");
+      TASKS = data.tasks.length ? data.tasks : ["General work"];
+      const s = data.shifts[me.rule] || data.shifts.none;
+      const rule = { ...s, breakMin: Math.round(s.brk * 60), type: s.rota ? "Rotational Schedule" : "Fixed / Static Schedule" };
+      setEmp({ ...me, rule });
+    }).catch((err) => setLoadError(err.message));
+  }, []);
+  useEffect(() => {
+    if (!emp) return;
+    const [a, b] = monthRange(anchor);
+    const ranges = [[mondayOf(a), addDays(b, 6)], [addDays(TODAY, -14), addDays(TODAY, 28)]];
+    Promise.all(ranges.map(([x, y]) => api.entries(keyOf(x), keyOf(y))))
+      .then((lists) => put(lists.flat().filter((x) => x.employee === emp.id)))
+      .catch((err) => setLoadError(err.message));
+  }, [emp, anchor]);
 
-  if (!emp) return <div className="et-page"><div className="et-empty">Employee not found.</div></div>;
+  if (loadError) return <div className="et-page"><div className="et-empty">Could not load data: {loadError}</div></div>;
+  if (!emp) return <div className="et-page"><div className="et-empty">Loading…</div></div>;
+  const plans = {};
+  Object.values(entries).forEach((x) => { if (x.works && x.works.length) plans[x.date] = x.works; });
 
   // Add button opens on today, or the latest working day if today is a week off / leave / holiday
   const defaultFormDate = () => {
     for (let n = 0; n < 14; n++) {
       const d = addDays(TODAY, -n);
-      if (getDay(emp, d, schedules, approved, entries).type === "work") return keyOf(d);
+      if (getDay(emp, d, entries).type === "work") return keyOf(d);
     }
     return keyOf(TODAY);
   };
-  const saveEntry = (entry) => {
-    setEntries((prev) => ({ ...prev, [`${emp.id}|${entry.date}`]: entry }));
+  const saveEntry = async (entry) => {
+    try {
+      put([await api.saveEntry({
+        employee: emp.id, date: entry.date, inT: entry.in, outT: entry.out,
+        brk: entry.breakMin / 60, notes: entry.notes, works: entry.works,
+      })]);
+    } catch (err) { window.alert(err.message); return; }
     const d = parseKey(entry.date);
     setAnchor(d); setTab("timesheets"); setStatusFilter("All"); setForm(null); setDetail(null);
-    setToast(`Timesheet for ${DOW[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} submitted. Waiting for approval.`);
+    setToast(`Timesheet for ${DOW[d.getDay()]}, ${d.getDate()} ${MON3(d)} submitted. Waiting for approval.`);
     if (onAddTimesheet) onAddTimesheet({ employeeId: emp.id, ...entry });
   };
 
-  const savePlan = (key, works) => {
-    setPlans((prev) => {
-      const next = { ...prev };
-      if (works && works.length) next[`${emp.id}|${key}`] = works; else delete next[`${emp.id}|${key}`];
-      return next;
-    });
+  const savePlan = async (key, works) => {
+    try { put([await api.planWork({ date: key, works: works || [] })]); } catch (err) { window.alert(err.message); return; }
     const d = parseKey(key);
     setPlanFor(null);
-    setToast(works && works.length ? `Plan saved for ${DOW[d.getDay()]}, ${d.getDate()} ${MON3(d)}.` : `Plan cleared for ${DOW[d.getDay()]}, ${d.getDate()} ${MON3(d)}.`);
+    setToast(`Plan ${works ? "saved" : "cleared"} for ${DOW[d.getDay()]}, ${d.getDate()} ${MON3(d)}.`);
   };
 
   const [mFrom, mTo] = monthRange(anchor);
-  const rule = ruleAt(emp, schedules, TODAY);
-  const stats = summarize(emp, mFrom, mTo, schedules, approved, entries);
+  const rule = emp.rule;
+  const stats = summarize(emp, mFrom, mTo, entries);
 
   const move = (n) => setAnchor(view === "week" ? addDays(anchor, 7 * n) : new Date(anchor.getFullYear(), anchor.getMonth() + n, 1));
   const monday = mondayOf(anchor);
@@ -661,8 +601,8 @@ export default function EmployeeTimesheet({ employeeId = "EMP001", onAddTimeshee
               </div>
             </div>
             <div className="et-hero__actions">
-              <span className="et-pill">{emp.name} · <b>{emp.id}</b></span>
-              <button className="et-btn et-btn--ghost" onClick={() => downloadCsv(emp, mFrom, mTo, schedules, approved, entries)}>⭳ Export</button>
+              <span className="et-pill">{emp.name} · <b>{emp.code}</b></span>
+              <button className="et-btn et-btn--ghost" onClick={() => downloadCsv(emp, mFrom, mTo, entries)}>⭳ Export</button>
               <button className="et-btn et-btn--white" onClick={() => setForm(defaultFormDate())}>＋ Add Timesheet</button>
             </div>
           </div>
@@ -708,7 +648,7 @@ export default function EmployeeTimesheet({ employeeId = "EMP001", onAddTimeshee
             <>
               <div className="et-toolbar">
                 <div className="et-toolbar__left">
-                  <span className="et-me"><span className="et-av">{initials}</span><b>{emp.name}</b><small>{emp.id}</small></span>
+                  <span className="et-me"><span className="et-av">{initials}</span><b>{emp.name}</b><small>{emp.code}</small></span>
                   <span className="et-toolbar__rule">Schedule: <b>{rule.name}</b></span>
                 </div>
                 <div className="et-toolbar__right">
@@ -724,15 +664,15 @@ export default function EmployeeTimesheet({ employeeId = "EMP001", onAddTimeshee
                 </div>
               </div>
               {view === "week"
-                ? <WeekView emp={emp} anchor={anchor} schedules={schedules} approved={approved} entries={entries} statusFilter={statusFilter} onOpen={setDetail} />
-                : <MonthView emp={emp} anchor={anchor} schedules={schedules} approved={approved} entries={entries} statusFilter={statusFilter} onOpen={setDetail} />}
+                ? <WeekView emp={emp} anchor={anchor} entries={entries} statusFilter={statusFilter} onOpen={setDetail} />
+                : <MonthView emp={emp} anchor={anchor} entries={entries} statusFilter={statusFilter} onOpen={setDetail} />}
             </>
           )}
 
           {tab === "holidays" && <HolidayList emp={emp} />}
 
           {tab === "planner" && (
-            <Planner emp={emp} schedules={schedules} approved={approved} entries={entries} plans={plans} horizon={horizon} setHorizon={setHorizon} onPlan={setPlanFor} />
+            <Planner emp={emp} entries={entries} plans={plans} horizon={horizon} setHorizon={setHorizon} onPlan={setPlanFor} />
           )}
         </section>
       </div>
@@ -741,22 +681,22 @@ export default function EmployeeTimesheet({ employeeId = "EMP001", onAddTimeshee
         <DayDetail
           emp={emp}
           date={detail}
-          info={getDay(emp, detail, schedules, approved, entries)}
-          plan={plans[`${emp.id}|${keyOf(detail)}`]}
+          info={getDay(emp, detail, entries)}
+          plan={plans[keyOf(detail)]}
           onClose={() => setDetail(null)}
           onEdit={(d) => { setDetail(null); setForm(keyOf(d)); }}
           onPlan={(d) => { setDetail(null); setPlanFor(keyOf(d)); }}
         />
       )}
       {form && (
-        <TimesheetForm emp={emp} schedules={schedules} approved={approved} entries={entries} initialDate={form} onSave={saveEntry} onClose={() => setForm(null)} />
+        <TimesheetForm emp={emp} entries={entries} initialDate={form} onSave={saveEntry} onClose={() => setForm(null)} />
       )}
       {planFor && (
         <PlanForm
           key={planFor}
           date={parseKey(planFor)}
-          info={getDay(emp, parseKey(planFor), schedules, approved, entries)}
-          plan={plans[`${emp.id}|${planFor}`]}
+          info={getDay(emp, parseKey(planFor), entries)}
+          plan={plans[planFor]}
           onSave={(works) => savePlan(planFor, works)}
           onClear={() => savePlan(planFor, null)}
           onClose={() => setPlanFor(null)}

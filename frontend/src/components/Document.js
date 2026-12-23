@@ -1,26 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, FileText, UploadCloud, FileImage, File, Download, Eye, ArrowLeft, CheckCircle2, AlertCircle, Trash2, FolderOpen, Plus, CalendarDays, Users } from "lucide-react";
 import "./Document.css";
+import api from "../api";
 
-const EMPLOYEES = [
-  { id: "EMP001", name: "Arun Kumar", email: "arun.emp001@company.com", team: "Engineering" },
-  { id: "EMP002", name: "Priya Sharma", email: "priya.emp002@company.com", team: "People Operations" },
-  { id: "EMP003", name: "Rahul Dev", email: "rahul.emp003@company.com", team: "Finance" },
-];
 const TYPES = ["Medical Certificate", "Doctor Certificate", "Prescription", "Payslip", "Government ID", "Address Proof", "Educational Certificate", "Experience Letter", "Offer Letter", "Employment Contract", "Insurance Document", "Other"];
-const KEY = "lernevo-compliance-documents-v1";
-const seed = [
-  ["EMP001", "Medical Certificate", "medical-certificate.pdf", "2026-10-20"],
-  ["EMP001", "Payslip", "October-payslip.pdf", "2026-10-18"],
-  ["EMP001", "Address Proof", "address-proof.jpg", "2026-10-12"],
-  ["EMP002", "Doctor Certificate", "doctor-certificate.pdf", "2026-10-17"],
-  ["EMP002", "Government ID", "government-id.png", "2026-10-08"],
-  ["EMP003", "Experience Letter", "experience-letter.pdf", "2026-10-10"],
-].map(([employeeId, type, name, date], i) => ({ id: `sample-${i}`, refNumber: `DOC-${1001 + i}`, employeeId, type, name, date, dataUrl: "", size: 0 }));
-const loadDocs = () => {
-  try { const saved = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(saved) ? saved : seed; }
-  catch { return seed; }
-};
 const initials = (name) => name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 const formatDate = (date) => new Date(date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const formatSize = (bytes = 0) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -33,9 +16,18 @@ const isValidDateInput = (value) => {
 };
 
 function useDocuments() {
-  const [docs, setDocs] = useState(loadDocs);
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(docs)); } catch { /* Keep the current session usable if browser storage is full. */ } }, [docs]);
-  return [docs, setDocs];
+  const [data, setData] = useState({ me: "", employees: [], documents: [] });
+  const [loadError, setLoadError] = useState("");
+  const message = (err) => err.response?.data?.detail || (err.response ? `Error ${err.response.status}: ${err.config?.url}` : `Server reach aagala (${err.message})`);
+  useEffect(() => { api.get("documents/").then((r) => setData(r.data)).catch((err) => setLoadError(message(err))); }, []);
+  // returns "" on success, else the error text
+  const upload = async (fields) => {
+    const body = new FormData();
+    Object.entries(fields).forEach(([k, v]) => v && body.append(k, v));
+    try { setData((await api.post("documents/", body, { headers: { "Content-Type": "multipart/form-data" } })).data); return ""; }
+    catch (err) { return message(err); }
+  };
+  return { ...data, loadError, upload };
 }
 
 function DocumentCards({ documents, onView }) {
@@ -54,7 +46,7 @@ function Preview({ doc, close }) {
   const isPdf = /\.pdf$/i.test(doc.name);
   return <div className="cd-overlay" onMouseDown={(event) => event.target === event.currentTarget && close()}><section className="cd-preview" role="dialog" aria-modal="true" aria-label="Document preview">
     <header><div><h2>{doc.type}</h2><p>{doc.name} · Uploaded {formatDate(doc.date)}</p></div><button className="cd-icon-button" onClick={close} aria-label="Close preview"><X size={20}/></button></header>
-    <div className="cd-preview-body">{doc.dataUrl && isImage ? <img src={doc.dataUrl} alt={doc.name}/> : doc.dataUrl && isPdf ? <iframe title={`Preview of ${doc.name}`} src={doc.dataUrl}/> : <div className="cd-no-preview"><File size={36}/><strong>Preview unavailable</strong><span>{doc.dataUrl ? "This file type cannot be previewed here." : "Sample file only. Upload a real file to enable preview and download."}</span></div>}</div>
+    <div className="cd-preview-body">{doc.dataUrl && isImage ? <img src={doc.dataUrl} alt={doc.name}/> : doc.dataUrl && isPdf ? <iframe title={`Preview of ${doc.name}`} src={doc.dataUrl}/> : <div className="cd-no-preview"><File size={36}/><strong>Preview unavailable</strong><span>{doc.dataUrl ? "This file type cannot be previewed here." : "No file is attached to this record."}</span></div>}</div>
     <footer>{doc.dataUrl && <a className="cd-button cd-button-primary" href={doc.dataUrl} download={doc.name}><Download size={16}/> Download</a>}<button className="cd-button cd-button-light" onClick={close}>Close</button></footer>
   </section></div>;
 }
@@ -90,8 +82,9 @@ function AdminUploadModal({ employees, onClose, onUpload }) {
     if (!type) { setError("Select or add a document type."); return; }
     if (type === "Other" && !customType.trim()) { setError("Enter a custom document type."); return; }
     if (!file) { setError("Choose a file to upload."); return; }
-    const dataUrl = await new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => resolve(""); reader.readAsDataURL(file); });
-    onUpload({ id: `admin-upload-${Date.now()}`, refNumber: `DOC-${Date.now().toString().slice(-6)}`, employeeId: employee?.id || "", type: type === "Other" ? customType.trim() : type, name: file.name, date: uploadDate, dataUrl, size: file.size });
+    if (!employee) { setError("Choose an existing employee (type the full name)."); return; }
+    const failed = await onUpload({ file, employeeId: employee.id, type: type === "Other" ? customType.trim() : type, date: uploadDate });
+    if (failed) setError(failed);
   };
   return <div className="cd-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><form className="cd-upload-modal" role="dialog" aria-modal="true" aria-labelledby="cd-modal-title" onSubmit={submit}>
     <header><div><h2 id="cd-modal-title">Upload employee document</h2><p>Add a document to the selected employee’s records.</p></div><button type="button" className="cd-icon-button" aria-label="Close upload dialog" onClick={onClose}><X size={20}/></button></header>
@@ -113,7 +106,7 @@ function AdminUploadModal({ employees, onClose, onUpload }) {
 }
 
 export default function SuperAdminDocuments() {
-  const [docs, setDocs] = useDocuments();
+  const { documents: docs, employees: EMPLOYEES, loadError, upload } = useDocuments();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -129,14 +122,19 @@ export default function SuperAdminDocuments() {
     const referenceMatch = employeeDocs.some((doc) => (doc.refNumber || "").toLowerCase().includes(query.trim().toLowerCase()));
     const filterMatch = !typeFilter || employeeDocs.some((doc) => doc.type === typeFilter);
     return (textMatch || referenceMatch) && filterMatch && (!teamFilter || person.team === teamFilter);
-  }) : [], [query, docs, typeFilter, teamFilter]);
+  }) : [], [query, docs, EMPLOYEES, typeFilter, teamFilter]);
   const employeeDocs = selected ? docs.filter((doc) => doc.employeeId === selected.id) : [];
   const documents = employeeDocs.filter((doc) => (!typeFilter || doc.type === typeFilter) && (!teamFilter || selected?.team === teamFilter));
   const choose = (person) => { setSelected(person); setQuery(person.name); setSuggestionsOpen(false); };
   const clear = () => { setSelected(null); setQuery(""); setTypeFilter(""); setTeamFilter(""); setSuggestionsOpen(false); };
-  const uploadDocument = (document) => { setDocs((previous) => [document, ...previous]); setUploadOpen(false); setUploadNotice("Document uploaded successfully."); setTimeout(() => setUploadNotice(""), 4000); };
+  const uploadDocument = async (fields) => {
+    const failed = await upload(fields);
+    if (!failed) { setUploadOpen(false); setUploadNotice("Document uploaded successfully."); setTimeout(() => setUploadNotice(""), 4000); }
+    return failed;
+  };
   return <div className="cd-page">
     <header className="cd-page-header"><div className="cd-heading-mark"><FileText size={21}/></div><div><h1>Compliance Documents</h1><p>Search for an employee to view uploaded documents or upload a new document.</p></div></header>
+    {loadError && <p className="cd-message cd-error"><AlertCircle size={16}/>{loadError}</p>}
     {uploadNotice && <p className="cd-upload-toast"><CheckCircle2 size={16}/>{uploadNotice}</p>}
     <section className="cd-search-panel"><label htmlFor="cd-search">Find employee documents</label><div className="cd-search-row"><div className="cd-search-wrap"><Search size={19}/><input ref={searchRef} id="cd-search" value={query} placeholder="Search by employee name, Employee ID, email or reference number" onFocus={() => setSuggestionsOpen(true)} onChange={(event) => { setQuery(event.target.value); setSelected(null); setSuggestionsOpen(true); }}/>{query && <button className="cd-search-clear" aria-label="Clear search" onClick={clear}><X size={17}/></button>}</div><button className="cd-button cd-button-primary cd-search-submit" onClick={() => { setSuggestionsOpen(true); searchRef.current?.focus(); }}><Search size={16}/> Search</button><button className="cd-button cd-button-light cd-search-reset" onClick={clear}>Clear</button></div>
       <div className="cd-filter-row"><label><span><FileText size={14}/> Document type</span><select value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); if (query.trim()) setSuggestionsOpen(true); }}><option value="">All document types</option>{TYPES.filter((item) => item !== "Other").map((item) => <option key={item}>{item}</option>)}</select></label><label><span><Users size={14}/> Team</span><select value={teamFilter} onChange={(event) => { setTeamFilter(event.target.value); if (query.trim()) setSuggestionsOpen(true); }}><option value="">All teams</option>{[...new Set(EMPLOYEES.map((person) => person.team))].map((item) => <option key={item}>{item}</option>)}</select></label></div>
@@ -154,9 +152,8 @@ export default function SuperAdminDocuments() {
 }
 
 export function EmployeeComplianceDocuments() {
-  const [docs, setDocs] = useDocuments();
-  const employee = EMPLOYEES[0];
-  const myDocs = docs.filter((doc) => doc.employeeId === employee.id);
+  const { me, documents: docs, loadError, upload } = useDocuments();
+  const myDocs = docs.filter((doc) => doc.employeeId === me);
   const [type, setType] = useState("");
   const [customType, setCustomType] = useState("");
   const [file, setFile] = useState(null);
@@ -176,10 +173,9 @@ export function EmployeeComplianceDocuments() {
     if (!type) { setError("Select a document type."); return; }
     if (type === "Other" && !customType.trim()) { setError("Enter a name for this document type."); return; }
     if (!file) { setError("Choose a file to upload."); return; }
-    const dataUrl = await new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => resolve(""); reader.readAsDataURL(file); });
-    const uploadId = Date.now();
-    const record = { id: `upload-${uploadId}`, refNumber: `DOC-${String(uploadId).slice(-6)}`, employeeId: employee.id, type: type === "Other" ? customType.trim() : type, name: file.name, date: new Date().toISOString(), dataUrl, size: file.size };
-    setDocs((previous) => [record, ...previous]); setType(""); setCustomType(""); setFile(null); if (inputRef.current) inputRef.current.value = ""; setNotice("Your document was uploaded successfully.");
+    const failed = await upload({ file, type: type === "Other" ? customType.trim() : type });
+    if (failed) { setError(failed); return; }
+    setType(""); setCustomType(""); setFile(null); if (inputRef.current) inputRef.current.value = ""; setNotice("Your document was uploaded successfully.");
   };
   const onDrop = (event) => { event.preventDefault(); setDragging(false); validateFile(event.dataTransfer.files[0]); };
   return <div className="cd-page cd-employee-page">
@@ -193,7 +189,7 @@ export function EmployeeComplianceDocuments() {
         {file ? <div className="cd-picked-file"><span className="cd-file-icon is-image"><FileText size={21}/></span><span><strong>{file.name}</strong><small>{formatSize(file.size)}</small></span><button type="button" className="cd-button cd-button-light" onClick={() => inputRef.current?.click()}>Replace</button><button type="button" className="cd-icon-button" aria-label="Remove selected file" onClick={() => { setFile(null); inputRef.current.value = ""; }}><Trash2 size={17}/></button></div> : <><span className="cd-upload-icon"><UploadCloud size={25}/></span><strong>Drag &amp; drop your file here</strong><span>or</span><button type="button" className="cd-button cd-button-light" onClick={() => inputRef.current?.click()}>Browse file</button><small>PDF, JPG, JPEG, PNG · Maximum file size 10 MB</small></>}
       </div>
       {error && <p className="cd-message cd-error"><AlertCircle size={16}/>{error}</p>}{notice && <p className="cd-message cd-success"><CheckCircle2 size={16}/>{notice}</p>}
-      <div className="cd-upload-footer"><span>Your files are stored in this browser for demo purposes.</span><button className="cd-button cd-button-primary" type="submit"><UploadCloud size={17}/> Upload Document</button></div>
+      <div className="cd-upload-footer"><span>{loadError || "Your files are shared with your HR team."}</span><button className="cd-button cd-button-primary" type="submit"><UploadCloud size={17}/> Upload Document</button></div>
     </form>
     <section className="cd-my-documents"><div className="cd-section-title"><div><h2>My Documents</h2><p>Your documents are organized and ready whenever you need them.</p></div><span className="cd-count">{myDocs.length} {myDocs.length === 1 ? "document" : "documents"}</span></div><DocumentCards documents={myDocs} onView={setPreview}/></section>
     <Preview doc={preview} close={() => setPreview(null)}/>
