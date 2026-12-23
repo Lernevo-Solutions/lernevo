@@ -28,9 +28,27 @@ async function call(url, method = "get", body) {
   }
 }
 
-export async function publishCourse(course, slides, brand) {
+// 1 -> a, 2 -> b ... 27 -> aa
+const letter = (n) => (n > 26 ? letter(Math.floor((n - 1) / 26)) : "") + String.fromCharCode(97 + ((n - 1) % 26));
+
+// already published course-a overwrite pannaama, "name a", "name b" nu puthu copy
+async function asNewCopy(course) {
+  const rows = await listCourses();
+  const old = rows.find((r) => String(r.client_id) === String(course.id) && r.status === "Published");
+  if (!old) return { course }; // first publish: same name
+  const base = old.meta?.baseTitle && course.title === old.title ? old.meta.baseTitle : course.title;
+  const failed = rows.find((r) => r.status !== "Published" && r.meta?.sourceId === course.id); // pona thadava paathi-la ninna copy
+  const taken = new Set(rows.filter((r) => r !== failed).map((r) => r.title));
+  let n = 1;
+  while (taken.has(`${base} ${letter(n)}`)) n += 1;
+  const id = failed ? Number(failed.client_id) : Date.now();
+  return { sourceId: old.id, course: { ...course, id, title: `${base} ${letter(n)}`, baseTitle: base, sourceId: course.id } };
+}
+
+export async function publishCourse(original, slides, brand) {
+  const { course, sourceId } = await asNewCopy(original);
   const meta = { ...course, img: await toDataUrl(course.img) };
-  const { id } = await call("/courses/", "post", { client_id: course.id, title: course.title, meta, content: { v: 2, slides, brand } });
+  const { id } = await call("/courses/", "post", { client_id: course.id, source_id: sourceId, title: course.title, meta, content: { v: 2, slides, brand } });
   for (const s of slides) {
     const files = [];
     if (s.vfile) files.push(["video", await readBlob(`v:${s.id}`), s.vfile]);
@@ -48,10 +66,13 @@ export async function publishCourse(course, slides, brand) {
       await call(`/courses/${id}/assets/`, "post", form);
     }
   }
-  const result = await call(`/courses/${id}/publish/`, "post"); // { id, version }
+  const result = await call(`/courses/${id}/publish/`, "post"); // { id }
   localStorage.setItem("last_published_course_id", result.id); // LaunchTest default-a edukum
-  return result;
+  return { ...result, clientId: course.id, title: course.title, baseTitle: course.baseTitle, copied: Boolean(sourceId) };
 }
+
+// server-la save aana courses (status-oda)
+export const listCourses = () => call("/courses/");
 
 // Launch: returns slides with real file URLs, ready for the player
 export async function launchCourse(id) {

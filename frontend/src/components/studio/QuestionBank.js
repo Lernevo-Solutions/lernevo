@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Download, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import "./QuestionBank.css";
+import { createQuestions, updateQuestion, deleteQuestion, errorText } from "../../api";
+import { syncQuestions } from "./studioSync";
 
 const TYPES = ["Multiple Choice", "Multiple Answer", "True / False", "Short Answer", "Rearrange", "Matching Pairs", "Drag & Drop"];
 const SEED = [
@@ -714,7 +716,24 @@ export default function QuestionBank() {
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [notice, setNotice] = useState("");
   const [bulkOpen, setBulkOpen] = useState(false);
-  const save = (next) => {
+  useEffect(() => {
+    syncQuestions()
+      .then(({ list, failed }) => {
+        setQuestions(list);
+        setCourses(readCourses());
+        if (failed) setNotice(`${failed} question(s) could not be uploaded. They are still in this browser.`);
+      })
+      .catch((e) => setNotice(`Could not load from server: ${errorText(e)}`));
+  }, []);
+  const save = async (draft) => {
+    let next;
+    try {
+      const saved = editing ? await updateQuestion(draft.id, draft) : await createQuestions(draft);
+      next = { ...draft, ...saved };
+    } catch (e) {
+      window.alert(`Question was not saved: ${errorText(e)}`);
+      return;
+    }
     const updated = editing ? questions.map((q) => q.id === next.id ? next : q) : [...questions, next];
     setQuestions(updated);
     try {
@@ -730,7 +749,14 @@ export default function QuestionBank() {
     } catch { /* Keep the edited question available for this session if storage is unavailable. */ }
     setEditing(null);
   };
-  const importMany = (items) => {
+  const importMany = async (drafts) => {
+    let items;
+    try {
+      items = await createQuestions(drafts);
+    } catch (e) {
+      window.alert(`Import failed, nothing was saved: ${errorText(e)}`);
+      return;
+    }
     const updated = [...questions, ...items];
     setQuestions(updated);
     let stored = true;
@@ -743,7 +769,7 @@ export default function QuestionBank() {
     window.setTimeout(() => setNotice(""), 3500);
   };
   const filtered = useMemo(() => questions.filter((item) => (filter === "All types" || item.type === filter) && `${item.question} ${item.category} ${item.type}`.toLowerCase().includes(query.toLowerCase())), [questions, filter, query]);
-  const remove = (item) => { if (!window.confirm("Delete this question from your bank?")) return; const updated = questions.filter((q) => q.id !== item.id); setQuestions(updated); localStorage.setItem("lernevo-question-bank", JSON.stringify(updated)); };
+  const remove = async (item) => { if (!window.confirm("Delete this question from your bank?")) return; if (!String(item.id).startsWith("q")) { try { await deleteQuestion(item.id); } catch (e) { window.alert(`Not deleted: ${errorText(e)}`); return; } } const updated = questions.filter((q) => q.id !== item.id); setQuestions(updated); localStorage.setItem("lernevo-question-bank", JSON.stringify(updated)); };
   const openCourseModal = (item) => {
     const availableCourses = readCourses();
     setCourses(availableCourses);

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./course.css";
 import Edit, { courseStats } from "./Edit";   // new PowerPoint-style editor (edit.js + edit.css)
+import { listCourses } from "./PublishCourse";
 import Preview from "./Preview"; // voice-guided preview (Preview.js + Preview.css)
 import { Logo, BrandName } from "./Logo"; // editable logo + company name (Logo.js + Logo.css)
 import { CertificateEditor, DEFAULT_CERT } from "./Certificate"; // certificate designer (Certificate.js + Certificate.css)
@@ -1098,6 +1099,23 @@ export default function Course() {
   const [q, setQ] = useState("");                         // "Find a content" search text, kept while previewing / editing so Exit returns to the same search results
   const [filter, setFilter] = useState("All");
 
+  // refresh aanaalum status server-la irundhu varum
+  useEffect(() => {
+    listCourses().then((rows) => setCourses((cs) => {
+      const saved = new Map(rows.map((r) => [String(r.client_id), r]));
+      const stateOf = (r) => ({ status: r.status, backendId: r.id });
+      const known = cs.map((c) => (saved.has(String(c.id)) ? { ...c, ...stateOf(saved.get(String(c.id))) } : c));
+      const extra = rows.filter((r) => !cs.some((c) => String(c.id) === String(r.client_id))).flatMap((r) => {
+        const key = `lernevo.edit.${r.client_id}`;
+        try {
+          if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(r.content));
+        } catch (e) { return []; } // slides load panna mudiyalana card kaatta vendam (overwrite aagidum)
+        return [{ ...r.meta, id: Number(r.client_id), title: r.title, ...stateOf(r) }];
+      });
+      return [...extra, ...known];
+    })).catch((e) => console.warn("Course list load failed:", e.message));
+  }, []);
+
   // clear the router flag so a page refresh does not reopen the create screen
   useEffect(() => {
     if (location.state?.openCreate) routerNavigate(location.pathname, { replace: true, state: null });
@@ -1161,6 +1179,27 @@ export default function Course() {
       </div>
     );
 
+  const published = (r) => {
+    const done = { status: "Published", backendId: r.id, edited: "just now" };
+    if (!r.copied) {
+      setCourses((cs) => cs.map((x) => (x.id === current.id ? { ...x, ...done } : x)));
+      setCurrent((c) => ({ ...c, ...done }));
+    } else {
+      // pazhaya card appadiye; edit puthu card-a serum
+      const copy = { ...current, ...done, id: r.clientId, title: r.title, baseTitle: r.baseTitle };
+      setCourses((cs) => [copy, ...cs]);
+      setCurrent(copy);
+      // editor-oda local save: puthusu copy-ku, pazhaya course-ku server-la irukkurathu thirumba
+      const oldId = current.id;
+      listCourses().then((rows) => [r.clientId, oldId].forEach((id) => {
+        const row = rows.find((x) => String(x.client_id) === String(id));
+        const key = `lernevo.edit.${id}`;
+        if (row) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(`lernevo.edit.${oldId}`) || "{}"), ...row.content }));
+      })).catch((e) => console.warn("Local draft restore failed:", e.message));
+    }
+    setView("courses");
+  };
+
   // preview / player / editor still open full-screen on top of the sidebar
   return (
     <div className="overlay">
@@ -1175,7 +1214,7 @@ export default function Course() {
         <Preview key={`${current.id}-${startSlide}`} course={current} startSlide={startSlide} onExit={() => setView("courses")} onClose={() => setView("editor")} onFinish={() => setView("courses")} />
       )}
       {view === "editor" && (
-        <Edit course={current} onPublished={(r) => { const up = (x) => ({ ...x, status: "Published", version: r.version, backendId: r.id, edited: "just now" }); setCourses((cs) => cs.map((x) => (x.id === current.id ? up(x) : x))); setCurrent((c) => up(c)); setView("courses"); }} onDuration={(m) => { setCourses((cs) => cs.map((x) => (x.id === current.id ? { ...x, min: m } : x))); setCurrent((c) => ({ ...c, min: m })); }} onBack={() => setView("courses")} onPreview={(idx) => { setStartSlide(typeof idx === "number" ? idx : null); setView("landing"); }} />
+        <Edit course={current} onPublished={published} onDuration={(m) => { setCourses((cs) => cs.map((x) => (x.id === current.id ? { ...x, min: m } : x))); setCurrent((c) => ({ ...c, min: m })); }} onBack={() => setView("courses")} onPreview={(idx) => { setStartSlide(typeof idx === "number" ? idx : null); setView("landing"); }} />
       )}
     </div>
   );

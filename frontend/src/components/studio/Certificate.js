@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./Certificate.css";
+import { saveCertificateDesign, errorText } from "../../api";
 
 /* ---------- options ---------- */
 export const DEFAULT_CERT = {
@@ -108,9 +109,9 @@ function Seal({ cert, unit }) {
 
 /* ---------- the certificate itself (editor, thumbnails, preview and download) ----------
    onPick(field) is optional: when given, the text on the certificate becomes click-to-edit. */
-export function CertificateView({ cert, course, name, score, date, onPick }) {
+export function CertificateView({ cert, course, name, score, date, id, onPick }) {
   const [c1, c2] = colorsOf(cert);
-  const certId = makeCertId(course, name);
+  const certId = id || makeCertId(course, name);
   const shownName = name || "Learner name";
   const nmCls = shownName.length > 30 ? " nm-long" : shownName.length > 21 ? " nm-mid" : "";
   const grade = gradeOf(Number(score) || 0);
@@ -175,9 +176,12 @@ export function CertificateView({ cert, course, name, score, date, onPick }) {
    score = percentage (0-100). Opens the print dialog -> choose "Save as PDF" (A4 landscape).
    The printable certificate is rendered straight into <body> (portal), so slide animations,
    overflow:hidden or transforms in the player can never clip it. */
-export function CertificateDownload({ course, name, score, label = "Download certificate", share = false, className = "btn btn-primary", shareClassName = "btn btn-ghost", icon = "⬇" }) {
-  const cert = getCert(course);
+export function CertificateDownload({ course, name, score, issued, label = "Download certificate", share = false, className = "btn btn-primary", shareClassName = "btn btn-ghost", icon = "⬇" }) {
+  // an issued certificate keeps the design, date and ID saved on the server
+  const cert = getCert(issued?.design && Object.keys(issued.design).length ? { certificate: issued.design } : course);
   if (!cert.enabled) return null;
+  const issuedOn = issued ? new Date(issued.issuedAt) : null;
+  const date = issuedOn ? issuedOn.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : undefined;
   const download = () => {
     const prev = document.title;
     document.title = `Certificate - ${name || "Learner"} - ${course.title}`; /* becomes the PDF file name */
@@ -192,14 +196,14 @@ export function CertificateDownload({ course, name, score, label = "Download cer
   };
   /* opens LinkedIn's "Add licence or certification" form, already filled in */
   const linkedIn = () => {
-    const d = new Date();
+    const d = issuedOn || new Date();
     const u = new URL("https://www.linkedin.com/profile/add");
     u.searchParams.set("startTask", "CERTIFICATION_NAME");
     u.searchParams.set("name", course.title);
     u.searchParams.set("organizationName", cert.org);
     u.searchParams.set("issueYear", String(d.getFullYear()));
     u.searchParams.set("issueMonth", String(d.getMonth() + 1));
-    u.searchParams.set("certId", makeCertId(course, name));
+    u.searchParams.set("certId", issued?.certificateId || makeCertId(course, name));
     window.open(u.toString(), "_blank", "noopener,noreferrer");
   };
   return (
@@ -210,7 +214,7 @@ export function CertificateDownload({ course, name, score, label = "Download cer
       </span>
       {typeof document !== "undefined" && createPortal(
         <div className="cert-print-host cert-print-root" aria-hidden="true">
-          <CertificateView cert={cert} course={course} name={name} score={score} />
+          <CertificateView cert={cert} course={course} name={name} score={score} date={date} id={issued?.certificateId} />
         </div>,
         document.body
       )}
@@ -338,7 +342,16 @@ export function CertificateEditor({ course, onBack, onSave }) {
 
   const change = (patch) => setC((p) => ({ ...p, ...patch }));
   const set = (k) => (e) => change({ [k]: e.target.value });
-  const save = () => { onSave(c); setBase(JSON.stringify(c)); setToast(true); setBurst((b) => b + 1); };
+  const save = async () => {
+    onSave(c);
+    try {
+      await saveCertificateDesign(course.id, c);
+    } catch (e) {
+      window.alert(e?.response?.status === 404 ? "Saved in this browser only. Save the course to the server first, then save the certificate again." : `Certificate not saved to server: ${errorText(e)}`);
+      return;
+    }
+    setBase(JSON.stringify(c)); setToast(true); setBurst((b) => b + 1);
+  };
   /* gentle 3D tilt of the certificate following the mouse */
   const tilt = (e) => {
     const el = deskRef.current;

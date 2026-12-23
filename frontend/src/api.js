@@ -56,3 +56,28 @@ api.interceptors.response.use(
 );
 
 export default api;
+
+// ===== Permissions page =====
+export const fetchPeople = () => api.get("/permissions/people/").then((res) => res.data);
+export const fetchMyPermissions = () => api.get("/permissions/me/").then((res) => res.data);
+export const syncCatalog = (items) => api.post("/permissions/catalog/", { items }).then((res) => res.data);
+export const grantAccess = (userIds, permissions) =>
+  api.post("/permissions/grant/", { userIds, permissions }).then((res) => res.data);
+
+// ===== Studio: marks, certificate, question bank, templates =====
+const data = (res) => res.data;
+const coursePath = (id) => `/courses/${encodeURIComponent(id)}`;
+export const submitAttempt = (courseId, answers, name) => api.post(`${coursePath(courseId)}/attempts/`, { answers, name }).then(data);
+export const saveCertificateDesign = (courseId, design) => api.put(`${coursePath(courseId)}/certificate/`, design).then(data);
+export const fetchQuestions = () => api.get("/questions/").then(data);
+export const createQuestions = (body) => api.post("/questions/", body).then(data);
+export const updateQuestion = (id, body) => api.put(`/questions/${id}/`, body).then(data);
+export const deleteQuestion = (id) => api.delete(`/questions/${id}/`).then(data);
+export const fetchTemplates = () => api.get("/templates/").then(data);
+export const createTemplate = (body) => api.post("/templates/", body).then(data);
+export const updateTemplate = (id, body) => api.put(`/templates/${String(id).replace("custom-", "")}/`, body).then(data);
+export const deleteTemplate = (id) => api.delete(`/templates/${String(id).replace("custom-", "")}/`).then(data);
+export const errorText = (e) => {
+  const d = e?.response?.data;
+  return (Array.isArray(d) ? d[0] : d?.detail) || e?.message || "Server error";
+};

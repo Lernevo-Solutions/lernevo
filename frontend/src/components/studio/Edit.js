@@ -1286,7 +1286,7 @@ export default function Edit({ course, onBack, onPreview, onDuration, onPublishe
   const stopRef = useRef(null);
   const [hl, setHl] = useState(null);   // [start, end] of the word being read
   const hlRef = useRef(null);
-  const [chk, setChk] = useState(null); // pre-publish check results
+  const publishing = useRef(false); // double click-la rendu thadava publish aagaama
   const [imp, setImp] = useState(null); // CSV import dialog: { name, ok, bad }
   const [rec, setRec] = useState(false);
   const [voices, setVoices] = useState([]);
@@ -1525,11 +1525,18 @@ export default function Edit({ course, onBack, onPreview, onDuration, onPublishe
 
   const go = (d) => { const j = idx + d; if (j >= 0 && j < slides.length) setSelId(slides[j].id); };
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2200); };
-  const publishCheck = () => {
-    const groups = slides.map((x, i) => ({ id: x.id, n: i + 1, name: rowName(x), issues: checkSlide(eff(x)) })).filter((g) => g.issues.length);
-    setChk(groups);
+  const publish = async () => {
+    if (publishing.current) return;
+    publishing.current = true;
+    flash("Publishing…");
+    try {
+      const r = await publishCourse({ ...course, title }, slides, brand);
+      flash(`Published: ${r.title}`);
+      setTimeout(() => onPublished && onPublished(r), 1200);   // toast kaattitu course list-ku thirumbum
+    }
+    catch (e) { flash(`Publish failed: ${e.message}`); }
+    finally { publishing.current = false; }
   };
-  const jumpTo = (id) => { setSelId(id); setChk(null); };
   const pickFile = async (f) => {
     if (!f) return;
     try {
@@ -1720,7 +1727,7 @@ export default function Edit({ course, onBack, onPreview, onDuration, onPublishe
         <div className="pe-right">
           <button className="pe-btn" onClick={() => saveNow(true)} title="Save (Ctrl+S)"><Ic n="check" size={15} /> Save</button>
           <button className="pe-btn" onClick={() => { if (empty) return flash("Add a slide first to preview"); saveNow(); onPreview(slides.findIndex((x) => x.id === selId)); }}><Ic n="eye" size={15} /> Preview</button>
-          <button className="pe-btn pe-primary" onClick={publishCheck}><Ic n="send" size={15} /> Publish</button>
+          <button className="pe-btn pe-primary" onClick={publish}><Ic n="send" size={15} /> Publish</button>
         </div>
       </header>
 
@@ -2083,39 +2090,6 @@ export default function Edit({ course, onBack, onPreview, onDuration, onPublishe
       </div>
 
       <footer className="pe-foot"><b>{slides.length}</b> slides · <b>{qCount}</b> {qCount === 1 ? "question" : "questions"} · <b>{fmtPts(totalPts)}</b> points{quizSecs > 0 && <> · <b>{fmtT(quizSecs)}</b> quiz time</>} · Shortcuts: Ctrl+Z undo · Ctrl+D duplicate · ↑ ↓ switch slides</footer>
-      {chk && (
-        <div className="pe-mo" onClick={() => setChk(null)}>
-          <div className="pe-mo-card" role="dialog" aria-label="Check before publishing" onClick={(e) => e.stopPropagation()}>
-            <div className="pe-mo-h">
-              <span className={`pe-mo-i${chk.length ? " warn" : ""}`}><Ic n={chk.length ? "x" : "check"} size={18} /></span>
-              <div><b>{chk.length ? `${chk.length} slide${chk.length === 1 ? "" : "s"} need a look` : "Publish this course?"}</b><small>{chk.length ? "Fix these before learners see the course" : `All ${slides.length} slides passed the check. Learners will see this version.`}</small></div>
-              <button className="pe-mo-x" onClick={() => setChk(null)} aria-label="Close"><Ic n="x" size={14} /></button>
-            </div>
-            {chk.length > 0 && (
-              <div className="pe-mo-b">
-                {chk.map((g) => (
-                  <div className="pe-ck" key={g.id}>
-                    <div className="pe-ck-h"><b>Slide {g.n}</b><span>{g.name}</span><button onClick={() => jumpTo(g.id)}>Go to slide</button></div>
-                    {g.issues.map(([lv, t], i) => <p key={i} className={lv}><i />{t}</p>)}
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="pe-mo-f">
-              <button className="pe-btn" onClick={() => setChk(null)}>{chk.length ? "Fix first" : "Cancel"}</button>
-              <button className="pe-btn pe-primary" onClick={async () => {
-                setChk(null); flash("Publishing…");
-                try {
-                  const r = await publishCourse({ ...course, title }, slides, brand);
-                  flash(`Published (version ${r.version})`);
-                  setTimeout(() => onPublished && onPublished(r), 1200);   // toast kaattitu course list-ku thirumbum
-                }
-                catch (e) { flash(`Publish failed: ${e.message}`); }
-              }}><Ic n="send" size={14} /> {chk.length ? "Publish anyway" : "Publish"}</button>
-            </div>
-          </div>
-        </div>
-      )}
       {imp && (
         <div className="pe-mo" onClick={() => setImp(null)}>
           <div className="pe-mo-card" role="dialog" aria-label="Import questions" onClick={(e) => e.stopPropagation()}>

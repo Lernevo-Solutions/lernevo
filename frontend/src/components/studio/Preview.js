@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import "./Preview.css";
 import { loadCourse, useVideoSrc } from "./Edit";   // same slide model as the editor
 import { CertificateDownload } from "./Certificate"; // the certificate designed in the Certificate studio
+import { submitAttempt, errorText } from "../../api";
 
 /* =========================================================
    Preview (landing + voice-guided player)
@@ -85,7 +86,30 @@ const isRight = (s, a) => {
   if (s.layout === "short") return String(s.accepted || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean).includes(String(a).trim().toLowerCase());
   return a === s.answer;
 };
-const passMark = (slides) => { const c = slides.find((x) => x.layout === "config"); return (c && c.cfg && c.cfg.pass) || 70; };
+const passMark = (slides, course) => {
+  const c = slides.find((x) => x.layout === "config");
+  const v = [c?.cfg?.pass, course?.pass].find((x) => x != null && x !== "");
+  return Number.isFinite(Number(v ?? 70)) ? Number(v ?? 70) : 70;
+};
+/* Same rules as score_slide() in studio.py. The server result is final. */
+const scoreSlide = (s, a) => {
+  const pts = Number(ptsOf(s));
+  if (a == null) return 0;
+  if (s.layout !== "multi") return isRight(s, a) ? pts : 0;
+  const right = new Set(s.answers || []);
+  const got = [...new Set(a)];
+  const hit = got.filter((k) => right.has(k));
+  const wrong = got.length - hit.length;
+  if (!right.size) return 0;
+  if (!s.partial) return hit.length === right.size && !wrong ? pts : 0;
+  const m = s.optionMarks;
+  const sum = (list) => list.reduce((t, k) => t + (Number(m[k]) || 0), 0);
+  const usable = Array.isArray(m) && m.length === (s.options || []).length && [...right].every((k) => k >= 0 && k < m.length) && Math.abs(sum([...right]) - pts) < 0.02;
+  const gained = usable
+    ? sum(hit) - (s.penalty ? (pts * wrong) / right.size : 0)
+    : (pts * Math.max(0, hit.length - (s.penalty ? wrong : 0))) / right.size;
+  return Math.round(Math.min(pts, Math.max(0, gained)) * 100) / 100;
+};
 const withBrand = (list, brand) => list.map((s) => (s.ownBrand ? s : { ...s, bg: brand.bg, fg: brand.fg, font: brand.font, accent: brand.accent || "" }));
 // course duration typed in the editor's Settings tab (saved under its own key so the landing page always shows the latest value)
 const minsOf = (course) => { try { const m = parseInt(localStorage.getItem(`lernevo.min.${course.id}`), 10); if (m >= 1) return m; } catch (e) { /* ignore */ } return course.min || 20; };
@@ -306,7 +330,7 @@ function QTimer({ left, qt }) {
 }
 
 /* ---------- one slide ---------- */
-function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, perfect, onRetry, onVideoPlay, result, qt = 0, left = 0, showTimer = true, timedOut, liveRef, dock }) {
+function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, perfect, onRetry, onVideoPlay, result, qt = 0, left = 0, showTimer = true, timedOut, liveRef, dock, certificate, sync = {}, onResend }) {
   const [sel, setSel] = useState([]);
   const [txt, setTxt] = useState("");
   const [hint, setHint] = useState(false);
@@ -345,6 +369,11 @@ function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, 
   const certOn = !course || !course.certificate || course.certificate.enabled !== false;
   const earnCert = certOn && (passed || (course && course.certificate && course.certificate.issueOn === "completion"));   // "On completion": no quiz pass needed
   const retry = <button className="pv-cert" onClick={onRetry}><Ic n="replay" size={16} /> Retry the quiz</button>;
+  const syncNote = sync.state === "saving" ? <p className="pv-note">Saving your marks…</p>
+    : sync.state === "saved" ? <p className="pv-note">Your marks are saved.</p>
+    : sync.state === "practice" ? <p className="pv-note">Editor preview: marks and certificate are not saved.</p>
+    : sync.state === "error" ? <><p className="pv-note">Not saved: {sync.msg}</p><button className="pv-cert" onClick={onResend}>Try saving again</button></>
+    : null;
   const cards = (list, num) => (
     <div className="pv-cards" style={num ? undefined : { gridTemplateColumns: "repeat(2, 1fr)" }}>
       {(list || []).map(([h, t], k) => <div className="pv-card pv-r" style={r(k + 2)} key={k}>{num && <span className="pv-num">{k + 1}</span>}<b>{h}</b><p>{t}</p></div>)}
@@ -381,9 +410,10 @@ function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, 
             {L === "thanks" && (
               <div className="pv-r pv-thx" style={r(3)}>
                 {score && <span className={`pv-score${passed ? "" : " bad"}`}><Ic n={passed ? "check" : "x"} size={14} /> Quiz score {score}</span>}
-                {!certOn ? (passed ? null : retry) : earnCert
-                  ? <CertificateDownload course={course} name={name || "Learner"} score={result.total ? result.pct : undefined} className="pv-cert" icon={<Ic n="dl" size={16} />} />
-                  : <>{retry}<p className="pv-note">You need {result.mark}% or more in the quiz to get your certificate.</p></>}
+                {certificate
+                  ? <CertificateDownload course={course} issued={certificate} name={certificate.name} score={certificate.score ?? undefined} className="pv-cert" icon={<Ic n="dl" size={16} />} />
+                  : !passed && <>{retry}{certOn && !earnCert && <p className="pv-note">You need {result.mark}% or more in the quiz to get your certificate.</p>}</>}
+                {syncNote}
               </div>
             )}
           </div>
@@ -397,6 +427,7 @@ function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, 
             <div className="pv-r pv-thx" style={r(3)}>
               <span className={`pv-score${passed ? "" : " bad"}`}><Ic n={passed ? "check" : "x"} size={14} /> {passed ? s.passMsg : s.failMsg}</span>
               {!passed && retry}
+              {syncNote}
             </div>
           </div>
         )}
@@ -486,7 +517,7 @@ function Slide({ s, n, total, course, title, name, pick, onPick, score, passed, 
 /* =========================================================
    PLAYER
    ========================================================= */
-function Player({ course, slides, name, startAuto, startAt, startAnswers, onClose, onFinish }) {
+function Player({ course, slides, name, startAuto, startAt, startAnswers, practice, onClose, onFinish }) {
   const [i, setI] = useState(Math.min(Math.max(startAt || 0, 0), slides.length - 1));
   const [dir, setDir] = useState(1);
   const [auto, setAuto] = useState(startAuto);
@@ -513,7 +544,10 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
   const pkey = `lernevo.progress.${course.id}`;
 
   /* remember where the learner is, so leaving and coming back resumes the same slide */
-  useEffect(() => { try { if (i >= total - 1) localStorage.removeItem(pkey); else localStorage.setItem(pkey, JSON.stringify({ i, answers, name })); } catch (e) { /* ignore */ } }, [i, answers, name, pkey, total]);   // reaching the last slide = finished, so nothing to resume
+  const [server, setServer] = useState(null);      // marks + certificate returned by the backend
+  const [sync, setSync] = useState({ state: "idle", msg: "" });
+  const sentRef = useRef("");
+  useEffect(() => { try { if (server || i >= total - 1) localStorage.removeItem(pkey); else localStorage.setItem(pkey, JSON.stringify({ i, answers, name })); } catch (e) { /* ignore */ } }, [i, answers, name, pkey, total, server]);   // reaching the last slide = finished, so nothing to resume
   const finish = () => { try { localStorage.removeItem(pkey); } catch (e) { /* ignore */ } (onFinish || onClose)(); };
 
   const goTo = useCallback((n) => {
@@ -583,16 +617,33 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
   };
 
   const quizzes = slides.filter((x) => QUIZ.includes(x.layout));
-  const right = quizzes.filter((x) => isRight(x, answers[x.id])).length;
-  const mark = passMark(slides);
+  const localRight = quizzes.filter((x) => scoreSlide(x, answers[x.id]) === Number(ptsOf(x))).length;
+  const localMark = passMark(slides, course);
   const totalPts = quizzes.reduce((a, x) => a + ptsOf(x), 0);
-  const earned = quizzes.reduce((a, x) => a + (isRight(x, answers[x.id]) ? ptsOf(x) : 0), 0);
-  const scorePct = totalPts ? Math.round((earned / totalPts) * 100) : 100;
+  const localEarned = Math.round(quizzes.reduce((a, x) => a + scoreSlide(x, answers[x.id]), 0) * 100) / 100;
+  const right = server ? server.right : localRight;
+  const mark = server ? server.mark : localMark;
+  const earned = server ? server.earned : localEarned;
+  const scorePct = server ? server.pct : totalPts ? Math.floor((localEarned * 100) / totalPts + 1e-6) : 100;
   const score = quizzes.length ? `${right}/${quizzes.length}` : "";
-  const passed = !quizzes.length || scorePct >= mark;
+  const passed = server ? server.passed : !quizzes.length || localEarned * 100 >= localMark * totalPts - 1e-6;
   const perfect = !quizzes.length || right === quizzes.length;   // full marks: only then the celebration
   const result = { right, total: quizzes.length, pct: scorePct, mark, earned, pts: totalPts, secs: quizzes.reduce((a, x) => a + (x.qtime || 0), 0) };
-  const retry = () => { setAnswers({}); setTimedOut({}); const q = slides.findIndex((x) => QUIZ.includes(x.layout)); if (q >= 0) goTo(q); };
+  const send = () => {
+    const key = JSON.stringify(answers);
+    sentRef.current = key;
+    setSync({ state: "saving", msg: "" });
+    submitAttempt(course.id, answers, name)
+      .then((r) => { if (sentRef.current !== key) return; setServer(r); setSync({ state: "saved", msg: "" }); })
+      .catch((e) => { if (sentRef.current === key) setSync({ state: "error", msg: errorText(e) }); });
+  };
+  const atEnd = ["result", "thanks"].includes(slides[i].layout) || i === total - 1;
+  useEffect(() => {
+    if (practice || !atEnd || (quizzes.length && !Object.keys(answers).length)) return;
+    if (sentRef.current !== JSON.stringify(answers)) send();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [i, answers, practice]);
+  const retry = () => { sentRef.current = ""; setServer(null); setSync({ state: "idle", msg: "" }); setAnswers({}); setTimedOut({}); const q = slides.findIndex((x) => QUIZ.includes(x.layout)); if (q >= 0) goTo(q); };
 
   /* ---- question timer: set by the author in the editor (Timer button / Content tab) ---- */
   const qt = QUIZ.includes(s.layout) ? (s.qtime || 0) : 0;
@@ -731,7 +782,7 @@ function Player({ course, slides, name, startAuto, startAt, startAnswers, onClos
       <main className="pv-stage-wrap">
         <div className="pv-stage">
           <div key={s.id} className={`pv-slide-in ${dir > 0 ? "fwd" : "back"}`}>
-            <Slide s={s} n={i + 1} total={total} course={course} title={course.title} name={name} pick={answers[s.id]} onPick={pick} score={score} passed={passed} perfect={perfect} result={result} onRetry={retry} onVideoPlay={nar.stop} dock={dock} qt={qt} left={leftNow} showTimer={showTimer} timedOut={timedOut[s.id]} liveRef={liveRef} />
+            <Slide s={s} n={i + 1} total={total} course={course} title={course.title} name={name} pick={answers[s.id]} onPick={pick} score={score} passed={passed} perfect={perfect} result={result} onRetry={retry} onVideoPlay={nar.stop} dock={dock} qt={qt} left={leftNow} showTimer={showTimer} timedOut={timedOut[s.id]} liveRef={liveRef} certificate={server?.certificate} sync={practice ? { state: "practice" } : sync} onResend={send} />
           </div>
         </div>
       </main>
@@ -878,6 +929,6 @@ export default function Preview({ course, onExit, onClose, onFinish, startSlide 
     </div>
   );
   if (stage === "play")
-    return <Player course={course} slides={slides} name={learner} startAuto={auto} startAt={jump ? startSlide : saved ? saved.i : 0} startAnswers={saved ? saved.answers : undefined} onClose={onExit || onClose} onFinish={onFinish || (() => window.location.assign("/courses"))} />;
+    return <Player course={course} slides={slides} name={learner} startAuto={auto} startAt={jump ? startSlide : saved ? saved.i : 0} startAnswers={saved ? saved.answers : undefined} practice={typeof startSlide === "number"} onClose={onExit || onClose} onFinish={onFinish || (() => window.location.assign("/courses"))} />;
   return <Landing course={course} slides={slides} onExit={onExit} onStart={(n, a) => { setLearner(n); setAuto(a); setStage("play"); }} />;
 }

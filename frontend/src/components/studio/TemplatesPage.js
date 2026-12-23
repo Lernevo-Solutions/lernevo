@@ -8,6 +8,8 @@ import {
   ToggleLeft, Trash2, Trophy, Type, User, X, Wand2,
 } from "lucide-react";
 import "./TemplatesPage.css";
+import { createTemplate, updateTemplate, deleteTemplate, errorText } from "../../api";
+import { syncTemplates } from "./studioSync";
 
 const MY_CATEGORY = "My Templates";
 const categories = ["Introduction", "Content", "Questions", "Result", "Conclusion", MY_CATEGORY];
@@ -501,16 +503,37 @@ export default function TemplatesPage({ onEditorOpenChange = NOOP, onPreview = N
     setCustomTemplates(list);
     try { localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(list)); } catch { /* keep the templates for this session */ }
   };
-  const saveCustomTemplate = (template) => {
+  useEffect(() => {
+    syncTemplates(CUSTOM_STORAGE_KEY)()
+      .then(({ list, failed }) => {
+        setCustomTemplates(list);
+        if (failed) window.alert(`${failed} template(s) could not be uploaded. They are still in this browser.`);
+      })
+      .catch((e) => console.error("Templates not loaded:", errorText(e)));
+  }, []);
+  const saveCustomTemplate = async (template) => {
     const exists = customTemplates.some((item) => item.id === template.id);
-    const saved = exists ? template : { ...template, id: `custom-${Date.now()}` };
+    let saved;
+    try {
+      saved = exists ? await updateTemplate(template.id, template) : await createTemplate(template);
+    } catch (e) {
+      window.alert(`Template was not saved: ${errorText(e)}`);
+      return;
+    }
     persistCustom(exists ? customTemplates.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...customTemplates]);
     setCreator(null);
     setQuery("");
     setCategory(MY_CATEGORY);
   };
-  const deleteCustomTemplate = (template) => {
-    if (window.confirm(`Delete "${template.name}"? This cannot be undone.`)) persistCustom(customTemplates.filter((item) => item.id !== template.id));
+  const deleteCustomTemplate = async (template) => {
+    if (!window.confirm(`Delete "${template.name}"? This cannot be undone.`)) return;
+    try {
+      await deleteTemplate(template.id);
+    } catch (e) {
+      window.alert(`Not deleted: ${errorText(e)}`);
+      return;
+    }
+    persistCustom(customTemplates.filter((item) => item.id !== template.id));
   };
 
   useEffect(() => {

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useOrganizations } from "./Orgstore";
 import { catalogActions, catalogPreset } from "./accessCatalog";
+import { fetchMyPermissions } from "../api";
 
 const PERMISSION_STORAGE_PREFIX = "lernevo:iam-permissions:v1:";
 const ACTIVE_ORGANIZATION_KEY = "lv-permissions-active-organization";
@@ -174,6 +175,22 @@ export function PermissionsProvider({ children }) {
   const roleId = identityForRole(roleName, organization);
   const stored = readOrganizationPermissions(organization);
   const permissions = useMemo(() => getEffectivePermissions(roleId, roleName, stored, currentUserId), [roleId, roleName, stored, currentUserId]);
+  const [serverAccess, setServerAccess] = useState(null);
+
+  useEffect(() => {
+    const load = () => {
+      const token = localStorage.getItem("auth_token") || localStorage.getItem("token");
+      if (!token) { setServerAccess(null); return; }
+      fetchMyPermissions().then(setServerAccess).catch(() => setServerAccess(null));
+    };
+    load();
+    window.addEventListener("lv-user", load);
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, load);
+    return () => {
+      window.removeEventListener("lv-user", load);
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, load);
+    };
+  }, []);
 
   useEffect(() => {
     const syncRole = () => {
@@ -204,11 +221,12 @@ export function PermissionsProvider({ children }) {
     window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
   }, []);
   const hasPermission = useCallback((permissionKey) => {
+    if (serverAccess?.managed && serverAccess.modules.includes(permissionKey.split(".")[0])) return serverAccess.permissions.includes(permissionKey);
     const signedIn = readSignedInPermissionUserId();
     const individual = signedIn ? stored?.[USER_OVERRIDES_KEY]?.[roleId]?.[signedIn] : null;
     if (individual && Object.prototype.hasOwnProperty.call(individual, permissionKey)) return individual[permissionKey] === true;
     return userGrant(permissionKey) ?? permissions.has(permissionKey);
-  }, [permissions, stored, roleId]);
+  }, [permissions, stored, roleId, serverAccess]);
   const assignPeoplePermissions = useCallback((targets, permissionKeys) => saveIndividualAssignments(organization, targets, permissionKeys), [organization]);
   const saveRolePermissions = useCallback((targetRoleId, nextPermissions) => {
     const next = { ...readOrganizationPermissions(organization), [targetRoleId]: nextPermissions };
