@@ -6,6 +6,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from .access import can as has_access, is_managed
 from .models import (Goal, GoalProgressUpdate as Update, GoalComment as Comment, GoalReviewCycle as Cycle,
                      GoalReviewQuestion as Question, GoalReview as Review, GoalReviewAnswer as Answer, User)
 
@@ -15,6 +16,18 @@ QUESTIONS = [("self", "What did you achieve?", "Summarize the outcomes you deliv
              ("self", "What helped you make progress?", "Mention resources, collaboration or support..."),
              ("self", "What would you improve next time?", "Share a lesson for the next cycle..."),
              ("manager", "Manager feedback", "Add clear, constructive feedback...")]
+
+
+def can(me, action):
+    # Permissions page la manage pannaadha user ku pazhaya behaviour (role than decide pannum)
+    if not is_managed(me, "goals"):
+        return True
+    return has_access(me, f"goals.{action}")
+
+
+def require(me, action):
+    if not can(me, action):
+        raise PermissionError
 
 
 def name_of(u):
@@ -79,6 +92,7 @@ def state(me, manager):
     cycle = Cycle.objects.filter(organization_id=org, is_delete=False).order_by("-start_date").first()
     return {
         "me": str(me.pk), "myName": name_of(me),
+        "can": {a: can(me, a) for a in ("view", "create", "update", "delete", "approve")},
         "employees": [{"id": str(u.pk), "name": name_of(u), "department": u.department,
                        "role": u.designation or (u.role.name if u.role else "")} for u in people],
         "goals": [goal_data(g) for g in goals],
@@ -104,6 +118,7 @@ def add_progress(g, me, percent, text):
 @safe
 def goals(request, me, manager):
     org = me.organization_id
+    require(me, "view")
     if not Question.objects.filter(organization_id=org).exists():
         for i, (section, label, hint) in enumerate(QUESTIONS):
             Question.objects.create(organization_id=org, section=section, label=label, placeholder=hint, order=i)
@@ -122,6 +137,7 @@ def goals(request, me, manager):
         visible = visible.filter(employee=me)
 
     if action == "goal_save":
+        require(me, "update" if d.get("id") else "create")
         g = visible.get(code=d["id"]) if d.get("id") else Goal(organization_id=org, created_by=me)
         person = User.objects.get(pk=d["employeeId"], organization_id=org, is_delete=False)
         if not manager and person.pk != me.pk:
@@ -139,38 +155,47 @@ def goals(request, me, manager):
         if percent != previous:
             add_progress(g, me, percent, "Progress changed while editing the goal")
     elif action == "goal_delete":
+        require(me, "delete")
         if not manager:
             raise PermissionError
         g = visible.get(code=d["id"])
         g.is_delete = True
         g.save()
     elif action == "progress":
+        require(me, "update")
         add_progress(visible.get(code=d["id"]), me, d["progress"], d.get("description", "").strip())
     elif action == "comment":
+        require(me, "update")
         text = d["text"].strip()
         if not text:
             raise ValidationError("Comment is empty.")
         Comment.objects.create(goal=visible.get(code=d["id"]), author=me, text=text)
     elif action == "review":
         g = visible.get(code=d["id"])
+        approver = manager and can(me, "approve")  # manager feedback/rating ku approve venum
+        if not approver:
+            require(me, "update")  # self review
+            if g.employee_id != me.pk:
+                raise PermissionError
         review, _ = Review.objects.get_or_create(goal=g, defaults={
             "cycle": Cycle.objects.filter(organization_id=org, is_delete=False).order_by("-start_date").first()})
         owner = g.employee_id == me.pk
         for question in Question.objects.filter(organization_id=org, is_delete=False):
             key = str(question.id)
-            allowed = owner if question.section == "self" else manager
+            allowed = owner and can(me, "update") if question.section == "self" else approver
             if allowed and key in d["answers"]:
                 Answer.objects.update_or_create(review=review, question=question, defaults={
                     "answer": d["answers"][key], "question_label": question.label, "section": question.section})
-        if manager:
+        if approver:
             review.reviewer = me
             review.rating = int(d.get("rating") or review.rating)
             review.final_status = d.get("finalStatus") or ""
         if d.get("submitted"):
-            review.self_submitted = review.self_submitted or owner
-            review.manager_submitted = review.manager_submitted or (manager and not owner)
+            review.self_submitted = review.self_submitted or (owner and can(me, "update"))
+            review.manager_submitted = review.manager_submitted or (approver and not owner)
         review.save()
     elif action in ("question_add", "question_update", "question_delete"):
+        require(me, "update")
         if not me.role or me.role.name != "SUPER_ADMIN":
             raise PermissionError
         if action == "question_add":

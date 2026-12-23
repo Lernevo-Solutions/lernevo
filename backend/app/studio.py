@@ -243,7 +243,7 @@ class Attempts(Api):
             certificate = None
             if design.get("enabled", True) and (passed or design.get("issueOn") == "completion"):
                 typed = str(request.data.get("name") or "").strip()
-                name = user.auth_user.get_full_name().strip() or typed or user.auth_user.username
+                name = typed or user.auth_user.get_full_name().strip() or user.auth_user.username
                 score = percent if quizzes else None
                 certificate, created = IssuedCertificate.objects.get_or_create(
                     course=course, user=user,

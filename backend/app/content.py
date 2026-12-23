@@ -115,6 +115,25 @@ class CourseSave(APIView):
         return Response({"id": str(course.pk)})
 
 
+class CourseDelete(APIView):
+    """DELETE /courses/<id>/  -> remove this one course and its published files"""
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, pk):
+        course = get_course(current_user(request, editor=True), pk)
+        with transaction.atomic():
+            course.packages.all().delete()
+            course.is_delete = True  # row stays, so marks and certificates are not lost
+            course.client_id = f"del-{course.pk.hex}"  # frees the old id for a new publish
+            course.save(update_fields=["is_delete", "client_id", "updated_at"])
+        # video/audio files are kept: copies of this course use the same files
+        root = Path(settings.MEDIA_ROOT) / "packages"
+        shutil.rmtree(root / str(course.pk), ignore_errors=True)
+        (root / f"{course.pk}.zip").unlink(missing_ok=True)
+        return Response({"ok": True})
+
+
 class AssetUpload(APIView):
     """POST /courses/<id>/assets/  (multipart: slide_id, kind, file)"""
     authentication_classes = [TokenAuthentication]  # api.js: Authorization: Token <key>
@@ -177,6 +196,7 @@ class Launch(APIView):
 
 urlpatterns = [
     path("courses/", CourseSave.as_view()),
+    path("courses/<uuid:pk>/", CourseDelete.as_view()),
     path("courses/<uuid:pk>/assets/", AssetUpload.as_view()),
     path("courses/<uuid:pk>/publish/", Publish.as_view()),
     path("courses/<uuid:pk>/launch/", Launch.as_view()),

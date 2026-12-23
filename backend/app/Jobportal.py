@@ -5,7 +5,7 @@ from rest_framework.response import Response
 
 from .models import (JobVacancy as Job, JobApplicant as Applicant, JobPortalOption as Option,
                      JobPortalSettings as Settings, User)
-from .Onboarding import hr_view  # Admin / Super Admin / HR Manager
+from .Onboarding import access_view, can, need
 
 # frontend key -> model field
 JOB = {"title": "title", "department": "department", "location": "location", "workMode": "work_mode", "type": "job_type",
@@ -70,21 +70,42 @@ def set_options(org, kind, values):
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-@hr_view
+@access_view("job_portal")
 def jobportal(request, me):
     org = me.organization_id
     if not Option.objects.filter(organization_id=org).exists():
         for kind, values in DEFAULTS.items():
             set_options(org, kind, values)
+
+    def reply():
+        data = state(org)
+        if not (can(me, "job_portal.applicants.update") or can(me, "job_portal.export")):
+            data["applicants"] = []  # personal and pay details
+        return Response(data)
+
     if request.method == "GET":
-        return Response(state(org))
+        return reply()
     d = request.data
     action = d["action"]
     jobs = Job.objects.filter(organization_id=org, is_delete=False)
     apps = Applicant.objects.filter(vacancy__organization_id=org, is_delete=False)
 
+    if action != "job_save":
+        need(me, {"job_delete": "job_portal.delete", "app_save": "job_portal.applicants.update",
+                  "app_delete": "job_portal.applicants.update"}.get(action, "job_portal.update"))
+
     if action == "job_save":
-        job = jobs.get(pk=d["id"]) if d.get("id") else Job(organization_id=org, created_by=me)
+        if d.get("id"):
+            job = jobs.get(pk=d["id"])
+            if "status" in d and d["status"] != job.status:
+                need(me, "job_portal.publish")
+            if any(k in d for k in JOB if k != "status"):
+                need(me, "job_portal.update")
+        else:
+            need(me, "job_portal.create")
+            job = Job(organization_id=org, created_by=me)
+            if not can(me, "job_portal.publish"):
+                d = {**d, "status": "Draft"}
         fill(job, JOB, d)
     elif action == "job_delete":
         job = jobs.get(pk=d["id"])
@@ -117,4 +138,4 @@ def jobportal(request, me):
         s.save()
     else:
         raise ValidationError("Unknown action.")
-    return Response(state(org))
+    return reply()

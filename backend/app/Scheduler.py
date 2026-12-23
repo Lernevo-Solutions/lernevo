@@ -8,9 +8,10 @@ from django.contrib.auth.models import User as AuthUser
 from rest_framework.exceptions import NotFound, ParseError, PermissionDenied
 from rest_framework.response import Response
 
+from .access import require
 from .models import COUNTRY_CHOICES, SchedulePlan, Team, TeamManager, User
 from .timesheet import (endpoint, get_person, hm, parse_date, parse_time, people_qs, profile,
-                        require_admin, scoped)
+                        scoped)
 
 
 def plan_data(p):
@@ -27,7 +28,7 @@ def find(qs, pk, label):
 
 
 def my_plans(me):
-    return SchedulePlan.objects.filter(is_delete=False, user__in=people_qs(me))
+    return SchedulePlan.objects.filter(is_delete=False, user__in=people_qs(me, "scheduler"))
 
 
 def apply_plan(plan, d):
@@ -51,14 +52,16 @@ def plans(request):
         end = parse_date(request.query_params.get("to") or today + timedelta(days=365))
         return Response([plan_data(p) for p in my_plans(me).filter(date__range=(start, end)).order_by("date", "created_at", "pk")])
 
-    me = require_admin(request)
+    me = profile(request)
+    require(me, "scheduler.schedule.create")
     d = request.data
     target = str(d.get("target") or "")  # "e:<userId>" or "t:<teamId>"
     if target.startswith("t:"):
+        require(me, "scheduler.schedule.assign_team")
         team = find(scoped(me, Team.objects.filter(is_delete=False)), target[2:], "Team")
-        users = list(people_qs(me).filter(team=team))
+        users = list(people_qs(me, "scheduler").filter(team=team))
     else:
-        users = [get_person(me, target[2:])]
+        users = [get_person(me, target[2:], "scheduler")]
     if not users:
         raise ParseError("This team has no members.")
     if not all(k in d for k in ("date", "start", "end", "title")):
@@ -75,7 +78,8 @@ def plans(request):
 
 @endpoint(["PATCH", "DELETE"])
 def plan_detail(request, pk):
-    me = require_admin(request)
+    me = profile(request)
+    require(me, "scheduler.schedule.delete" if request.method == "DELETE" else "scheduler.schedule.update")
     plan = find(my_plans(me), pk, "Plan")
     if request.method == "DELETE":
         plan.is_delete = True
@@ -117,12 +121,15 @@ def create_member(data, org):
 def save_team(me, team, d):
     ids = [str(i) for i in d.get("members") or []]
     fresh = {str(p.get("id")): p for p in d.get("newPeople") or []}
-    existing = [get_person(me, i) for i in ids if i not in fresh]
+    existing = [get_person(me, i, "scheduler") for i in ids if i not in fresh]
     org = team.organization if team.pk else (me.organization or (existing[0].organization if existing else None))
     if not org:
         raise ParseError("Pick at least one existing employee so the organization is known.")
     if any(u.organization_id != org.pk for u in existing):
         raise ParseError("All members must belong to the same organization.")
+
+    if team.pk and set(ids) != {str(pk) for pk in User.objects.filter(team=team).values_list("pk", flat=True)}:
+        require(me, "scheduler.teams.members")
 
     made = {key: create_member(p, org) for key, p in fresh.items() if key in ids}
     members = existing + list(made.values())
@@ -141,12 +148,15 @@ def save_team(me, team, d):
 
 @endpoint(["POST"])
 def teams(request):
-    return save_team(require_admin(request), Team(), request.data)
+    me = profile(request)
+    require(me, "scheduler.teams.create")
+    return save_team(me, Team(), request.data)
 
 
 @endpoint(["PUT", "DELETE"])
 def team_detail(request, pk):
-    me = require_admin(request)
+    me = profile(request)
+    require(me, "scheduler.teams.delete" if request.method == "DELETE" else "scheduler.teams.update")
     team = find(scoped(me, Team.objects.filter(is_delete=False)), pk, "Team")
     if request.method == "DELETE":
         User.objects.filter(team=team).update(team=None)
@@ -165,6 +175,9 @@ def save_manager(me, manager, d):
         raise ParseError("Pick at least one team.")
     if any(t.organization_id != org.pk for t in chosen):
         raise ParseError("Teams must belong to the same organization.")
+    current = set(Team.objects.filter(manager=manager).values_list("pk", flat=True)) if manager.pk else set()
+    if {t.pk for t in chosen} != current:
+        require(me, "scheduler.managers.assign")
     manager.organization = org
     manager.name = str(d.get("name") or "")
     manager.save()
@@ -176,12 +189,15 @@ def save_manager(me, manager, d):
 
 @endpoint(["POST"])
 def managers(request):
-    return save_manager(require_admin(request), TeamManager(), request.data)
+    me = profile(request)
+    require(me, "scheduler.managers.create")
+    return save_manager(me, TeamManager(), request.data)
 
 
 @endpoint(["PUT", "DELETE"])
 def manager_detail(request, pk):
-    me = require_admin(request)
+    me = profile(request)
+    require(me, "scheduler.managers.delete" if request.method == "DELETE" else "scheduler.managers.update")
     manager = find(scoped(me, TeamManager.objects.filter(is_delete=False)), pk, "Manager")
     if request.method == "DELETE":
         Team.objects.filter(manager=manager).update(manager=None)

@@ -55,6 +55,8 @@ from . import user as user_api
 from . import jobcode as jobcode_api
 from . import permission
 from . import studio
+from .roles import (RoleDetailAPIView, RoleListCreateAPIView,
+                    SupportAssignmentCreateAPIView, SupportAssignmentDetailAPIView)
 # ✅ ROUTER
 router = DefaultRouter()
 router.register(r'resumes', ResumeViewSet, basename='resume')
@@ -168,6 +170,10 @@ urlpatterns = [
     path("courses/<str:pk>/attempts/", studio.Attempts.as_view()),
     path("courses/<str:pk>/certificate/", studio.CertificateDesign.as_view()),
     path("certificates/", studio.MyCertificates.as_view()),
+    path("roles/", RoleListCreateAPIView.as_view()),
+    path("roles/<int:pk>/", RoleDetailAPIView.as_view()),
+    path("roles/assignments/", SupportAssignmentCreateAPIView.as_view()),
+    path("roles/assignments/<int:pk>/", SupportAssignmentDetailAPIView.as_view()),
 
     # 🔥 IMPORTANT (ADD THIS LINE)
     path('', include(router.urls)),

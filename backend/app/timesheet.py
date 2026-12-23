@@ -14,6 +14,7 @@ from rest_framework.exceptions import NotFound, ParseError, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from .access import can, is_managed, require, sees_all
 from .models import (Holiday, HolidayAssignment, HolidaySet, LeaveRequest, OrganizationUIConfig,
                      Shift, Team, TeamManager, Timesheet, User)
 
@@ -70,17 +71,17 @@ def scoped(me, qs, field="organization"):
     return qs.none()
 
 
-def people_qs(me):
+def people_qs(me, module="timesheets"):
     qs = scoped(me, User.objects.filter(is_delete=False, is_active=True, organization__isnull=False))
     qs = qs.exclude(Q(role__name="SUPER_ADMIN") & ~Q(pk=me.pk))  # a super admin still sees their own record
-    if not is_admin(me):
+    if not sees_all(me, module):
         qs = qs.filter(pk=me.pk)
     return qs.select_related("auth_user", "role", "team", "shift", "organization")
 
 
-def get_person(me, pk):
+def get_person(me, pk, module="timesheets"):
     try:
-        person = people_qs(me).filter(pk=pk).first()
+        person = people_qs(me, module).filter(pk=pk).first()
     except (ValidationError, ValueError):
         person = None
     if not person:
@@ -109,6 +110,13 @@ def hm(value):
 def monday():
     today = timezone.localdate()
     return today - timedelta(days=today.weekday())
+
+
+def require_own(me, action):
+    """Own entry: Timesheet access, illana My Timesheet la kuduththa access."""
+    mine = f"my_timesheet.{action}"
+    if not (can(me, f"timesheets.{action}") or (is_managed(me, "my_timesheet") and can(me, mine))):
+        raise PermissionDenied("You have view-only access to timesheets.")
 
 
 # ---------------- serializers ----------------
@@ -181,7 +189,8 @@ def entry_data(t):
 def setup(request):
     """Everything both tabs need: shifts, teams, managers, employees."""
     me = profile(request)
-    people = list(people_qs(me))
+    see_all = sees_all(me, "timesheets") or sees_all(me, "scheduler")
+    people = list(people_qs(me, "timesheets" if sees_all(me, "timesheets") else "scheduler"))
     ids = [p.pk for p in people]
 
     leaves = {}
@@ -199,14 +208,14 @@ def setup(request):
         shifts[str(s.pk)] = shift_data(s)
 
     teams = scoped(me, Team.objects.filter(is_delete=False)).order_by("name")
-    if not is_admin(me):
+    if not see_all:
         teams = teams.filter(pk=me.team_id)
     teams = list(teams)
-    managers = scoped(me, TeamManager.objects.filter(is_delete=False)).order_by("name") if is_admin(me) else []
+    managers = scoped(me, TeamManager.objects.filter(is_delete=False)).order_by("name") if see_all else []
     tasks = scoped(me, OrganizationUIConfig.objects.filter(key="timesheet_tasks")).first()
 
     return Response({
-        "isAdmin": is_admin(me), "me": str(me.pk),
+        "isAdmin": see_all, "me": str(me.pk),
         "shifts": shifts,
         "tasks": tasks.value if tasks and isinstance(tasks.value, list) else [],
         "teams": [{"id": str(t.pk), "name": t.name, "lead": str(t.lead_id) if t.lead_id else None} for t in teams],
@@ -240,6 +249,7 @@ def plan_work(request):
     """{date, works}: what I plan to do on an upcoming day."""
     me = profile(request)
     person = get_person(me, me.pk)
+    require_own(me, "create")
     day = parse_date(request.data.get("date"))
     if day <= timezone.localdate():
         raise ValidationError("Plan only upcoming days.")
@@ -258,11 +268,12 @@ def plan_work(request):
 def save_entry(request):
     """Create / edit one employee-day. Only the keys that are sent are changed."""
     me = profile(request)
-    admin = is_admin(me)
     d = request.data
+    person = get_person(me, d.get("employee"))
+    own = person.pk == me.pk
+    admin = is_admin(me) or not own  # matravanga entry na, keezha permission check aagum
     if not admin:  # employees can edit only their own day, not shift or standard hours
         d = {k: d[k] for k in ("employee", "date", "inT", "outT", "brk", "notes", "works") if k in d}
-    person = get_person(me, d.get("employee"))
     day = parse_date(d.get("date"))
     if day < monday():
         raise ValidationError("This week is locked.")
@@ -270,6 +281,11 @@ def save_entry(request):
         raise ValidationError("Cannot record time for a future day.")
 
     t = Timesheet.objects.select_for_update().filter(user=person, work_date=day, is_delete=False).first()
+    action = "update" if t and t.check_in else "create"
+    if own:
+        require_own(me, action)
+    else:
+        require(me, f"timesheets.{action}")
     if not t:
         # saved empty first, so there is no "calculated" baseline for a manually filled day
         shift = person.shift
@@ -333,9 +349,13 @@ def save_entry(request):
 @endpoint(["POST"])
 def approve(request):
     """{items: [{employee, date}]}. Locked and incomplete days are skipped."""
-    me = require_admin(request)
+    me = profile(request)
+    require(me, "timesheets.approve")
+    items = request.data.get("items") or []
+    if len(items) > 1:
+        require(me, "timesheets.approve.bulk")
     done = []
-    for item in request.data.get("items") or []:
+    for item in items:
         person = get_person(me, item.get("employee"))
         t = Timesheet.objects.select_for_update().filter(
             user=person, work_date=parse_date(item.get("date")), is_delete=False).first()
@@ -350,7 +370,8 @@ def approve(request):
 @endpoint(["POST"])
 def reset(request):
     """Back to the system-calculated values. A manually filled day goes back to 'missing'."""
-    me = require_admin(request)
+    me = profile(request)
+    require(me, "timesheets.reset")
     person = get_person(me, request.data.get("employee"))
     t = Timesheet.objects.select_for_update().filter(
         user=person, work_date=parse_date(request.data.get("date")), is_delete=False).first()

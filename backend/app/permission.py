@@ -44,9 +44,15 @@ def effective_permissions(user):
     return sorted(key for key, granted in merged.items() if granted)
 
 
+def access_of(user):
+    """access.py and /permissions/me/ rendukkum ore answer."""
+    keys = effective_permissions(user)
+    return {"managed": keys is not None, "modules": MODULES, "permissions": keys or []}
+
+
 def clean_keys(keys):
     if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
-        raise ValidationError({"permissions": "Keys list-aa anuppunga."})
+        raise ValidationError({"permissions": "Send permissions as a list of keys."})
     keys = set(keys)
     known = set(PermissionDefinition.objects.filter(is_active=True, permission_key__in=keys)
                 .values_list("permission_key", flat=True))
@@ -64,7 +70,7 @@ def manageable_users(request):
     if role_of(me) == "ADMIN" and me.organization_id:
         return (qs.filter(organization_id=me.organization_id)
                   .exclude(role__name="SUPER_ADMIN").exclude(pk=me.pk))
-    raise PermissionDenied("Permissions manage panna ungalukku access illa.")
+    raise PermissionDenied("You do not have access to manage permissions.")
 
 
 def serialize(user):
@@ -97,7 +103,7 @@ def grant_permissions(request):
     ids = request.data.get("userIds")
     keys = request.data.get("permissions")
     if not isinstance(ids, list) or not ids:
-        raise ValidationError({"userIds": "Oru user-aavadhu select pannunga."})
+        raise ValidationError({"userIds": "Select at least one user."})
     keys = clean_keys(keys)
 
     try:
@@ -107,7 +113,7 @@ def grant_permissions(request):
 
     targets = list(manageable_users(request).filter(pk__in=ids))
     if len(targets) != len(ids):
-        raise PermissionDenied("Sila users-ai neenga manage panna mudiyaadhu.")
+        raise PermissionDenied("You cannot manage some of the selected users.")
 
     with transaction.atomic():
         me = current_user(request)
@@ -129,8 +135,7 @@ def grant_permissions(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def my_permissions(request):
-    keys = effective_permissions(current_user(request))
-    return Response({"managed": keys is not None, "modules": MODULES, "permissions": keys or []})
+    return Response(access_of(current_user(request)))
 
 
 @api_view(["GET", "POST"])
@@ -141,15 +146,15 @@ def role_permissions(request):
     me = current_user(request)
     is_super = request.user.is_superuser or role_of(me) == "SUPER_ADMIN"
     if not is_super and role_of(me) != "ADMIN":
-        raise PermissionDenied("Access illa.")
+        raise PermissionDenied("You do not have access.")
 
     org_id, role_name = str(data.get("organization", "")), data.get("role")
     organization = Organization.objects.filter(pk=org_id, is_delete=False).first() if org_id.isdigit() else None
     role = Role.objects.filter(name=role_name).first()
     if not organization or not role:
-        raise ValidationError("Organization / role kandupidikka mudiyala.")
+        raise ValidationError("Organization or role not found.")
     if not is_super and (organization.pk != me.organization_id or role.name in ("ADMIN", "SUPER_ADMIN")):
-        raise PermissionDenied("Indha role-ai neenga maatha mudiyaadhu.")
+        raise PermissionDenied("You cannot change this role.")
 
     rules = RolePermission.objects.filter(organization=organization, role=role)
     if request.method == "POST":
@@ -186,10 +191,10 @@ def sync_catalog(request):
     """Frontend catalog-ai PermissionDefinition table-la save pannum (seed thevai illa)."""
     is_super = request.user.is_superuser or role_of(current_user(request)) == "SUPER_ADMIN"
     if not is_super and role_of(current_user(request)) != "ADMIN":
-        raise PermissionDenied("Permissions manage panna ungalukku access illa.")
+        raise PermissionDenied("You do not have access to manage permissions.")
     items = request.data.get("items")
     if not isinstance(items, list):
-        raise ValidationError({"items": "List-aa anuppunga."})
+        raise ValidationError({"items": "Send items as a list."})
     save = PermissionDefinition.objects.update_or_create if is_super else PermissionDefinition.objects.get_or_create
     with transaction.atomic():
         for item in items:

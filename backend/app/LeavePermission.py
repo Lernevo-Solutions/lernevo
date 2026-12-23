@@ -13,8 +13,27 @@ from .models import (Holiday, HolidayAssignment as Assignment, HolidaySet, Permi
                      PermissionRequest as Permission, Team, User)
 from .GoalsReview import safe, name_of
 from .Onboarding import HR_ROLES
+from .Payslip import can
+from .permission import effective_permissions
 
 OPEN = ["Pending", "Approved"]
+
+
+def leave_rights(me):
+    keys = effective_permissions(me)
+
+    def allow(name, default):  # keys None = permission set pannaadha user: pazhaya rule
+        return default if keys is None else f"leave.{name}" in keys
+
+    holidays = can(me, "leave.holidays") if keys is None else False
+    rights = {f"set_{a}": allow(f"holiday_sets.{a}", holidays) for a in ("create", "update", "assign", "delete")}
+    rights["holidays"] = any(rights.values())
+    for name in ("create", "update", "cancel", "approve", "reject", "remarks"):
+        rights[name] = allow(name, True)
+    rights["limit"] = allow("limit", can(me, "leave.limit") if keys is None else False)
+    # organization full-aa paarka / decide panna mudiyuma
+    rights["orgWide"] = can(me, "leave.approve") if keys is None else (rights["approve"] or rights["reject"])
+    return rights
 
 
 def day(value):
@@ -87,8 +106,8 @@ def holiday_data(me, is_hr):
     return out_sets, out_assignments
 
 
-def permission_data(me, is_hr):
-    org = me.organization_id
+def permission_data(me, rights):
+    org, is_hr = me.organization_id, rights["orgWide"]
     rows = Permission.objects.filter(employee__organization_id=org, is_delete=False).select_related(
         "employee__auth_user", "employee__team", "approver__auth_user").order_by("-permission_date", "-id")
     if not is_hr:
@@ -111,22 +130,23 @@ def permission_data(me, is_hr):
             "status": r.status, "approver": name_of(r.approver) if r.approver else "",
             "comment": r.manager_comment, "applied": r.applied_at,
             "used": month_hours(u.pk, r.permission_date, ["Approved"]), "teamAvailable": available,
-            "mine": u.pk == me.pk, "canDecide": can_decide(r, me, is_hr),
+            "mine": u.pk == me.pk, "canDecide": (rights["approve"] or rights["reject"]) and can_decide(r, me, is_hr),
         })
     return out
 
 
 def state(me, is_hr):
     org = me.organization_id
-    sets, assignments = holiday_data(me, is_hr)
+    rights = leave_rights(me)
+    sets, assignments = holiday_data(me, rights["holidays"])
     data = {
-        "isHr": is_hr, "limit": limit_of(org), "sets": sets, "assignments": assignments,
-        "isApprover": is_hr or Team.objects.filter(organization_id=org, lead=me, is_delete=False).exists(),
-        "requests": permission_data(me, is_hr),
+        "isHr": is_hr, "can": rights, "limit": limit_of(org), "sets": sets, "assignments": assignments,
+        "isApprover": rights["orgWide"] or Team.objects.filter(organization_id=org, lead=me, is_delete=False).exists(),
+        "requests": permission_data(me, rights),
         "reasons": [value for value, _ in Permission.Reason.choices],
         "teams": [], "employees": [],
     }
-    if is_hr:
+    if rights["holidays"]:
         data["teams"] = [{"id": str(t.pk), "name": t.name} for t in
                          Team.objects.filter(organization_id=org, is_delete=False).order_by("name")]
         data["employees"] = [{"id": str(u.pk), "name": f"{name_of(u)} ({u.user_code})"} for u in User.objects.filter(
@@ -158,25 +178,47 @@ def apply_permission(me, d):
 
 def act(me, is_hr, d):
     org, action = me.organization_id, d.get("action")
+    rights = leave_rights(me)
 
     if action == "apply":
+        if not rights["update" if d.get("id") else "create"]:
+            raise PermissionError
         return apply_permission(me, d)
     if action == "cancel":
+        if not rights["cancel"]:
+            raise PermissionError
         r = Permission.objects.get(pk=d["id"], employee=me, is_delete=False,
                                    status__in=["Pending", "Changes Requested"])
         r.is_delete = True
         return r.save()
     if action == "decide":
         r = Permission.objects.get(pk=d["id"], employee__organization_id=org, is_delete=False)
-        if not can_decide(r, me, is_hr):
+        if d.get("status") == "Approved":
+            allowed = rights["approve"]
+        elif d.get("status") == "Rejected":
+            allowed = rights["reject"]
+        else:
+            allowed = rights["approve"] or rights["reject"]
+        if not allowed or not can_decide(r, me, rights["orgWide"]):
             raise PermissionError
         if r.status != "Pending" or d.get("status") not in ("Approved", "Rejected", "Changes Requested"):
             raise ValidationError("This request is not waiting for a decision.")
         r.status, r.approver, r.reviewed_at = d["status"], me, timezone.now()
-        r.manager_comment = d.get("comment", "").strip()
+        r.manager_comment = d.get("comment", "").strip() if rights["remarks"] else ""
         return r.save()
 
-    if not is_hr:
+    needed = {
+        "set_limit": "limit",
+        "save_set": "set_update" if d.get("id") else "set_create",
+        "delete_set": "set_delete",
+        "save_holiday": "set_update",
+        "delete_holiday": "set_update",
+        "assign": "set_assign",
+        "remove_assignment": "set_assign",
+    }.get(action)
+    if not needed:
+        raise ValidationError("Unknown action.")
+    if not rights[needed]:
         raise PermissionError
     sets = HolidaySet.objects.filter(organization_id=org, is_delete=False)
 

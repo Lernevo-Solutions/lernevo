@@ -28,6 +28,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import LeaveRequest, Organization, Role, User
+from .permission import effective_permissions
 
 ORG_FIELDS = ("name", "department", "industry", "country", "website", "email", "mobile")
 STATUSES = {"active": True, "inactive": False}
@@ -41,6 +42,14 @@ def _actor(request):
           .filter(auth_user=request.user, is_delete=False).first())
     role = me.role.name if me and me.role else ""
     return me, role, request.user.is_superuser or role == "SUPER_ADMIN"
+
+
+def _can(me, is_super, key, role_default):
+    """Permissions tab-la access set pannirundha adhu dhaan; illana role rule."""
+    if is_super:
+        return True
+    keys = effective_permissions(me)
+    return role_default if keys is None else key in keys
 
 
 def _error(message, code=400):
@@ -130,7 +139,7 @@ def organizations(request):
     me, _, is_super = _actor(request)
 
     if request.method == "POST":
-        if not is_super:
+        if not _can(me, is_super, "organizations.create", False):
             return _error("Only a Super Admin can create organizations.", 403)
         org = Organization()
         try:
@@ -182,7 +191,7 @@ def organization_detail(request, pk):
         return Response(_org_json(org))
 
     if request.method == "DELETE":
-        if not is_super:
+        if not _can(me, is_super, "organizations.delete", False):
             return _error("Only a Super Admin can delete organizations.", 403)
         if org.employee_count:
             return _error(
@@ -198,11 +207,11 @@ def organization_detail(request, pk):
             return _validation_error(exc)
         return Response(status=204)
 
-    if not (is_super or role == "ADMIN"):
+    if not _can(me, is_super, "organizations.update", role == "ADMIN"):
         return _error("You do not have permission to edit this organization.", 403)
     new_status = _text(request.data, "status").lower()
     current_status = "active" if org.is_active else "inactive"
-    if not is_super and new_status and new_status != current_status:
+    if new_status and new_status != current_status and not _can(me, is_super, "organizations.status.change", False):
         return _error("Only a Super Admin can change the status.", 403)
 
     try:
@@ -243,7 +252,8 @@ def organization_employees(request, pk):
     org = _find_org(pk, me, is_super)
     if not org:
         return _error("Organization not found.", 404)
-    if not (is_super or role in ("ADMIN", "HR_MANAGER")):
+    key = "organizations.employees.view" if request.method == "GET" else "organizations.employees.create"
+    if not _can(me, is_super, key, role in ("ADMIN", "HR_MANAGER")):
         return _error("You do not have permission to access employees.", 403)
 
     if request.method == "GET":

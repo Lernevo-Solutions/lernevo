@@ -3433,3 +3433,38 @@ class QuizAttempt(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        
+#=====================================================================
+# ROLES & RESPONSIBILITIES (User Assignments -> Roles tab)
+# =====================================================================
+class CustomRole(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT, related_name="custom_roles")
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    category = models.CharField(max_length=100, blank=True)
+    parent_key = models.CharField(max_length=40, default="system-org")  # "system-org" or CustomRole id
+    responsibilities = models.JSONField(default=list, blank=True)
+    permissions = models.JSONField(default=dict, blank=True)  # display only; access = Permissions page
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    is_delete = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(
+            fields=["organization", "name"], condition=Q(is_delete=False), name="uniq_live_custom_role")]
+
+
+class SupportAssignment(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT, related_name="support_assignments")
+    role_key = models.CharField(max_length=40)  # "system-manager" or CustomRole id
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="support_assignments")
+    responsibility = models.CharField(max_length=150)
+    assigned_at = models.DateField(default=timezone.localdate)
+    is_delete = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(
+            fields=["organization", "role_key", "user"], condition=Q(is_delete=False),
+            name="uniq_live_support_assignment")]

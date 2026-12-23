@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import OffboardingCase as Case, OffboardingChecklistItem as Item
-from .Onboarding import hr_view
+from .Onboarding import access_view, can, need
 
 CHECKLIST = [("itAssets", "Laptop and assets returned", "IT"), ("access", "Email and system access revoked", "IT"),
              ("knowledge", "Knowledge transfer completed", "Manager"), ("finance", "Dues and loans cleared", "Finance"),
@@ -56,28 +56,57 @@ def apply(c, d, me):
             c.mark_relieved(day)
 
 
+def changes(c, d):
+    """Only the values that differ from what is saved."""
+    now, out = serialize(c), {}
+    for k, v in d.items():
+        if k not in now:
+            continue
+        same = float(v or 0) == now[k] if k == "fnfAmount" else v == now[k]
+        if not same:
+            out[k] = v
+    return out
+
+
+def key_for(field, value):
+    if field == "relievedOn":
+        return "offboarding.relieve" if value else "offboarding.reopen"
+    if field in ("fnfAmount", "fnfStatus"):
+        return "offboarding.settlement.update"
+    return "offboarding.update"
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-@hr_view
+@access_view("offboarding")
 def cases(request, me):
     org = me.organization_id
     for i, (key, label, owner) in enumerate(CHECKLIST):
         Item.objects.get_or_create(organization_id=org, key=key, defaults={"label": label, "owner": owner, "order": i})
     if request.method == "POST":
+        need(me, "offboarding.create")
+        data = {k: v for k, v in request.data.items() if k in FIELDS}
+        if not can(me, "offboarding.settlement.update"):
+            data.pop("fnfAmount", None)
+            data.pop("fnfStatus", None)
         c = Case(organization_id=org, created_by=me)
-        apply(c, {k: v for k, v in request.data.items() if k in FIELDS}, me)
+        apply(c, data, me)
         return Response(serialize(c), status=201)
     return Response([serialize(c) for c in Case.objects.filter(organization_id=org, is_delete=False)])
 
 
 @api_view(["PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
-@hr_view
+@access_view("offboarding")
 def case_detail(request, me, pk):
     c = Case.objects.select_for_update().get(pk=pk, organization_id=me.organization_id, is_delete=False)
     if request.method == "DELETE":
+        need(me, "offboarding.delete")
         c.is_delete = True
         c.save()
         return Response(status=204)
-    apply(c, request.data, me)
+    data = changes(c, request.data)
+    for field, value in data.items():
+        need(me, key_for(field, value))
+    apply(c, data, me)
     return Response(serialize(c))

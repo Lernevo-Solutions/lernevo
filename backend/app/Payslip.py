@@ -19,6 +19,22 @@ from .GoalsReview import safe, name_of
 from .Onboarding import HR_ROLES
 
 
+def granted_keys(me):
+    """Permissions given to this person. TODO: read them from access.py."""
+    return set()
+
+
+def can(me, key):
+    return bool(me.role and me.role.name in HR_ROLES) or key in granted_keys(me)
+
+
+# action -> permission needed
+NEEDS = {"save_slip": "edit", "add_remark": "edit", "delete_remark": "edit", "reopen": "edit",
+         "approve": "approve", "generate": "generate", "email": "email",
+         "save_template": "manage", "save_team": "manage", "delete_team": "manage",
+         "save_employee": "manage"}
+
+
 def item(key, name, kind="fixed", base=""):
     return {"id": key, "name": name, "type": kind, "amount": 0, "percent": 0, "baseId": base,
             "baseName": "", "baseValue": 0, "quantity": 0, "rate": 0}
@@ -121,11 +137,13 @@ def person_row(u, year, month):
 
 def state(me, is_hr, year, month):
     org = me.organization_id
-    base = {"isHr": is_hr, "company": me.organization.name, "sender": settings.DEFAULT_FROM_EMAIL or ""}
+    base = {"isHr": is_hr, "company": me.organization.name, "sender": settings.DEFAULT_FROM_EMAIL or "",
+            "myId": str(me.pk)}
+    slips = PaySlip.objects.filter(user=me, status="GENERATED").order_by("-salary_year", "-salary_month")
+    base["mySlips"] = [{"slipId": r.pk, "number": r.payslip_number, "net": float(r.net_salary),
+                        "month": f"{r.salary_year}-{r.salary_month:02d}"} for r in slips]
     if not is_hr:
-        slips = PaySlip.objects.filter(user=me, status="GENERATED").order_by("-salary_year", "-salary_month")
-        return {**base, "mySlips": [{"slipId": r.pk, "number": r.payslip_number, "net": float(r.net_salary),
-                                     "month": f"{r.salary_year}-{r.salary_month:02d}"} for r in slips]}
+        return base
     people = User.objects.filter(organization_id=org, is_delete=False, is_active=True).select_related("auth_user")
     teams = []
     for t in Team.objects.filter(organization_id=org, is_delete=False).order_by("name"):
@@ -301,9 +319,12 @@ def act(me, d, year, month):
 def payslip(request, me, _manager):
     is_hr = bool(me.role and me.role.name in HR_ROLES)
 
+    rights = {k: can(me, f"payslips.{k}") for k in set(NEEDS.values())}
+    see_all = can(me, "payslips.view") or any(rights.values())
+
     if request.method == "GET" and request.GET.get("pdf"):
         slips = PaySlip.objects.filter(organization_id=me.organization_id, status="GENERATED")
-        r = (slips if is_hr else slips.filter(user=me)).get(pk=request.GET["pdf"])
+        r = (slips if see_all else slips.filter(user=me)).get(pk=request.GET["pdf"])
         response = HttpResponse(slip_pdf(r), content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{r.payslip_number}.pdf"'
         return response
@@ -314,16 +335,22 @@ def payslip(request, me, _manager):
     if not 1 <= month <= 12:
         raise ValidationError("Invalid month.")
 
-    if is_hr and not PayslipTemplate.objects.filter(organization_id=me.organization_id).exists():
+    if see_all and not PayslipTemplate.objects.filter(organization_id=me.organization_id).exists():
         for title, earnings, deductions in DEFAULTS:
             PayslipTemplate.objects.create(organization_id=me.organization_id, title=title,
                                            earnings=earnings, deductions=deductions)
 
     result = None
     if request.method == "POST":
-        if not is_hr:
-            raise PermissionError
         d = request.data
+        if not rights.get(NEEDS.get(d.get("action"))):
+            raise PermissionError
+        if not is_hr:  # nobody except HR may change their own payslip
+            ids = [str(i) for i in d.get("userIds") or []] + [str(d.get("userId"))]
+            own_remark = d.get("action") == "delete_remark" and Remark.objects.filter(
+                pk=d.get("id"), payslip__user=me).exists()
+            if str(me.pk) in ids or own_remark:
+                raise PermissionError
         if d.get("action") == "email":  # outside the transaction: a sent mail cannot be rolled back
             slips = PaySlip.objects.filter(organization_id=me.organization_id, status="GENERATED",
                                            salary_year=year, salary_month=month, user_id__in=d["userIds"])
@@ -333,4 +360,6 @@ def payslip(request, me, _manager):
         else:
             with transaction.atomic():
                 act(me, d, year, month)
-    return Response({"state": state(me, is_hr, year, month), "result": result})
+    data = state(me, see_all, year, month)
+    data["can"] = rights
+    return Response({"state": data, "result": result})

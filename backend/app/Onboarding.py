@@ -5,6 +5,7 @@ from django.db import transaction, IntegrityError
 from django.utils import timezone
 from django.utils.dateformat import format as dfmt
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -19,25 +20,50 @@ FIELDS = {"name": "name", "email": "email", "phone": "phone", "position": "posit
           "manager": "manager", "location": "location", "employment": "employment_type", "joining": "joining_date", "hr": "hr_owner"}
 
 
-def hr_view(fn):
-    """HR role check, tenant (organization), transaction, errors -> 400."""
-    @wraps(fn)
-    def inner(request, *args, **kwargs):
-        me = getattr(request.user, "lernevo_user", None)
-        if not me or not me.organization_id or not me.role or me.role.name not in HR_ROLES:
-            return Response({"detail": "HR/Admin access required."}, status=403)
-        try:
-            with transaction.atomic():
-                return fn(request, me, *args, **kwargs)
-        except ValidationError as e:
-            return Response({"detail": " ".join(e.messages)}, status=400)
-        except ObjectDoesNotExist:
-            return Response({"detail": "Record not found."}, status=404)
-        except IntegrityError:
-            return Response({"detail": "Duplicate record."}, status=400)
-        except (KeyError, ValueError, TypeError) as e:
-            return Response({"detail": f"Invalid data: {e}"}, status=400)
-    return inner
+def permissions_of(me):
+    """Keys given to this person, e.g. {"job_portal.create"}.
+    TODO: read them from access.py. Until then: no access for non-HR users."""
+    return set()
+
+
+def access_view(module=None):
+    """HR roles get everything (me.perms = None). Others need a key in `module`.
+    Also: tenant (organization), transaction, errors -> 400."""
+    def wrap(fn):
+        @wraps(fn)
+        def inner(request, *args, **kwargs):
+            me = getattr(request.user, "lernevo_user", None)
+            if not me or not me.organization_id:
+                return Response({"detail": "Access denied."}, status=403)
+            is_hr = bool(me.role and me.role.name in HR_ROLES)
+            me.perms = None if is_hr else set(permissions_of(me))
+            if not is_hr and not (module and any(p.startswith(module + ".") for p in me.perms)):
+                return Response({"detail": "Access denied."}, status=403)
+            try:
+                with transaction.atomic():
+                    return fn(request, me, *args, **kwargs)
+            except ValidationError as e:
+                return Response({"detail": " ".join(e.messages)}, status=400)
+            except ObjectDoesNotExist:
+                return Response({"detail": "Record not found."}, status=404)
+            except IntegrityError:
+                return Response({"detail": "Duplicate record."}, status=400)
+            except (KeyError, ValueError, TypeError) as e:
+                return Response({"detail": f"Invalid data: {e}"}, status=400)
+        return inner
+    return wrap
+
+
+hr_view = access_view()  # HR only
+
+
+def can(me, key):
+    return me.perms is None or key in me.perms
+
+
+def need(me, key):
+    if not can(me, key):
+        raise PermissionDenied("You do not have access to do this.")
 
 
 def put_plan(o, me):
@@ -68,6 +94,28 @@ def sync_plans(me):
         put_plan(o, me)
 
 
+ACTION_KEYS = {"create": "create", "update": "update", "complete": "update", "delete": "delete",
+               "task_add": "tasks.manage", "task_update": "tasks.manage", "task_delete": "tasks.manage",
+               "doc_add": "documents.manage", "doc_upload": "documents.manage", "doc_clear": "documents.manage",
+               "doc_delete": "documents.manage", "doctype_save": "documents.types", "doctype_delete": "documents.types",
+               "setup": "setup.manage", "setup_assign": "setup.manage", "message": "messages.send",
+               "session_add": "orientation.manage", "session_update": "orientation.manage",
+               "session_delete": "orientation.manage", "note_add": "audit.notes", "note_update": "audit.notes",
+               "note_delete": "audit.notes"}
+
+
+def check_action(me, action, d):
+    if action == "doc_update":
+        if "name" in d:
+            need(me, "onboarding.documents.manage")
+        if "status" in d:
+            need(me, "onboarding.documents.verify")
+    elif action.startswith("session_") and can(me, "onboarding.joining_plan.manage"):
+        return
+    elif action in ACTION_KEYS:
+        need(me, "onboarding." + ACTION_KEYS[action])
+
+
 def state(request, me):
     org = me.organization_id
     emps = Emp.objects.filter(organization_id=org, is_delete=False).prefetch_related("tasks", "documents__document_type", "messages")
@@ -88,9 +136,20 @@ def state(request, me):
                       "dataUrl": request.build_absolute_uri(d.file.url) if d.file else ""} for d in e.documents.all()],
         }
 
+    see_personal = can(me, "onboarding.personal.view") or can(me, "onboarding.update")
+    see_docs = can(me, "onboarding.documents.view")
+
+    def visible(e):
+        data = employee(e)
+        if not see_personal:
+            data["email"] = data["phone"] = ""
+        if not see_docs:
+            data["docs"] = []
+        return data
+
     live = {"employee__organization_id": org, "employee__is_delete": False}
     return {
-        "employees": [employee(e) for e in emps],
+        "employees": [visible(e) for e in emps],
         "documentTypes": list(DocType.objects.filter(organization_id=org).values("id", "name", "required", "archived")),
         "setupStatuses": {f"{s.employee_id}:{s.industry}:{s.title}": "Completed" if s.status == "Done" else s.status
                           for s in Setup.objects.filter(**live)},
@@ -104,7 +163,7 @@ def state(request, me):
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-@hr_view
+@access_view("onboarding")
 def onboarding(request, me):
     """GET: full page data. POST {action,...}: change, then return fresh data."""
     if not DocType.objects.filter(organization_id=me.organization_id).exists():
@@ -115,6 +174,7 @@ def onboarding(request, me):
         return Response(state(request, me))
     d, org = request.data, me.organization_id
     action = d["action"]
+    check_action(me, action, d)
 
     def emp(pk=None):
         return Emp.objects.select_for_update().get(pk=pk or d["employee"], organization_id=org, is_delete=False)

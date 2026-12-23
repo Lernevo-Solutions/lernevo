@@ -16,11 +16,17 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import JobCode, Organization, Role, User, UserAssignment
+from .models import (JobCode, Organization, Role, RolePermission, SupportAssignment, User,
+                     UserAssignment, UserPermissionOverride)
 
 ROLE_LABELS = dict(Role.ROLE_CHOICES)                  # {"HR_MANAGER": "HR Manager", ...}
 CREATABLE_ROLES = ["ADMIN", "HR_MANAGER", "MANAGER", "TRAINER", "EMPLOYEE"]
-MANAGER_ROLES = {"SUPER_ADMIN", "ADMIN"}               # indha pages ah use panna mudiyum
+# indha 3 modules kku ulla permission keys
+ACCESS_KEYS = {
+    *(f"users.{a}" for a in ("view", "create", "update", "delete", "status.change")),
+    *(f"user_assignments.{a}" for a in ("view", "create", "update", "delete", "import", "export")),
+    *(f"roles.{a}" for a in ("view", "create", "update", "delete", "assignments.manage")),
+}
 ASSIGNMENT_STATUSES = dict(UserAssignment.STATUS_CHOICES)
 FIELD_NAMES = {"mobile": "phone", "user_code": "code", "job_code": "jobCode",
                "start_date": "startDate", "end_date": "endDate", "joining_date": "joiningDate"}
@@ -36,14 +42,38 @@ def is_super(request):
     return request.user.is_superuser or bool(user and user.role and user.role.name == "SUPER_ADMIN")
 
 
-class CanManageUsers(BasePermission):
-    message = "Only a Super Admin or an Admin can manage users."
+def is_admin(request):
+    user = me(request)
+    return is_super(request) or bool(user and user.role and user.role.name == "ADMIN")
+
+
+def access_keys(request):
+    """Super Admin: ellam. Matravanga: Permissions page la kuduthadhu mattum.
+    Person ku kuduthadhu > role ku kuduthadhu > (edhuvum set pannala na) Admin ku ellam."""
+    if is_super(request):
+        return set(ACCESS_KEYS)
+    user = me(request)
+    if not user or not user.is_active or not user.organization_id:
+        return set()
+    rows = dict(UserPermissionOverride.objects.filter(
+        user=user, organization_id=user.organization_id
+    ).values_list("permission__permission_key", "is_granted"))
+    if not rows and user.role_id:
+        rows = dict(RolePermission.objects.filter(
+            role_id=user.role_id, organization_id=user.organization_id
+        ).values_list("permission__permission_key", "is_granted"))
+    if rows:
+        return {key for key, granted in rows.items() if granted and key in ACCESS_KEYS}
+    return set(ACCESS_KEYS) if user.role and user.role.name == "ADMIN" else set()
+
+
+class HasAccess(BasePermission):
+    message = "You don't have permission for this action. Ask your administrator."
 
     def has_permission(self, request, view):
-        if request.user.is_superuser:
-            return True
-        user = me(request)
-        return bool(user and user.is_active and user.role and user.role.name in MANAGER_ROLES)
+        keys = access_keys(request)
+        needed = view.required.get(request.method)
+        return needed in keys if needed else bool(keys)
 
 
 def scope(request, queryset):
@@ -87,7 +117,8 @@ def error_payload(exc):
 
 class BaseView(APIView):
     authentication_classes = [TokenAuthentication]     # api.js "Token <key>" anuppudhu
-    permission_classes = [IsAuthenticated, CanManageUsers]
+    permission_classes = [IsAuthenticated, HasAccess]
+    required = {}                                      # {"POST": "users.create"}
 
     def handle_exception(self, exc):
         if isinstance(exc, ValidationError):
@@ -169,7 +200,8 @@ class OptionsAPIView(BaseView):
             user = me(request)
             orgs = orgs.filter(pk=user.organization_id if user else None)
         return Response({
-            "roles": [ROLE_LABELS[r] for r in CREATABLE_ROLES],
+            "access": sorted(access_keys(request)),
+            "roles": [ROLE_LABELS[r] for r in CREATABLE_ROLES if r != "ADMIN" or is_admin(request)],
             "organizations": [{"name": o.name, "department": o.department} for o in orgs],
             "users": [{"id": str(u.id), "name": u.auth_user.get_full_name() or u.auth_user.username,
                        "email": u.auth_user.email, "organization": u.organization.name}
@@ -207,9 +239,13 @@ def save_user(request, data, user=None):
     current_role = user.role.name if user and user.role else None
     if not role_code or (role_code != current_role and role_code not in CREATABLE_ROLES):
         fail("role", "Select a valid role")
+    if role_code == "ADMIN" and role_code != current_role and not is_admin(request):
+        fail("role", "Only an Admin can give the Admin role")
 
     organization = find_organization(request, text(data, "organization"))
     active = text(data, "status") != "Inactive"
+    if active != (True if creating else user.is_active) and "users.status.change" not in access_keys(request):
+        fail("status", "You don't have permission to change user status")
     if not creating and user.auth_user_id == request.user.id and (not active or role_code != current_role):
         fail("status", "You cannot deactivate yourself or change your own role")
 
@@ -296,12 +332,16 @@ def send_credentials(user, password):
 
 
 def locked(request, user):
-    """Admin, Super Admin account ah maatha / delete panna koodadhu."""
-    protected = user.auth_user.is_superuser or bool(user.role and user.role.name == "SUPER_ADMIN")
-    return protected and not is_super(request)
+    """Super Admin account: Super Admin mattum. Admin account: Admin / Super Admin mattum."""
+    role = user.role.name if user.role else None
+    if user.auth_user.is_superuser or role == "SUPER_ADMIN":
+        return not is_super(request)
+    return role == "ADMIN" and not is_admin(request)
 
 
 class UserListCreateAPIView(BaseView):
+    required = {"GET": "users.view", "POST": "users.create"}
+
     def get(self, request):
         return Response([user_json(u) for u in live_users(request)])
 
@@ -314,12 +354,14 @@ class UserListCreateAPIView(BaseView):
 
 
 class UserDetailAPIView(BaseView):
+    required = {"PUT": "users.update", "DELETE": "users.delete"}
+
     def put(self, request, pk):
         user = live_users(request).filter(pk=pk).first()
         if not user:
             return not_found()
         if locked(request, user):
-            return Response({"error": "You cannot edit a Super Admin."}, status=403)
+            return Response({"error": "You cannot edit this account."}, status=403)
         with transaction.atomic():
             user = save_user(request, request.data, user)
         return Response(user_json(user))
@@ -340,6 +382,7 @@ class UserDetailAPIView(BaseView):
             User.objects.filter(pk=user.pk).update(
                 is_delete=True, is_active=False, custom_fields=user.custom_fields)
             UserAssignment.objects.filter(user=user).update(is_delete=True)
+            SupportAssignment.objects.filter(user=user).update(is_delete=True)
             Token.objects.filter(user=auth).delete()
         return Response(status=204)
 
@@ -376,6 +419,8 @@ def save_assignment(request, data, assignment=None):
 
 
 class AssignmentListCreateAPIView(BaseView):
+    required = {"GET": "user_assignments.view", "POST": "user_assignments.create"}
+
     def get(self, request):
         return Response([assignment_json(a) for a in live_assignments(request)])
 
@@ -384,6 +429,8 @@ class AssignmentListCreateAPIView(BaseView):
 
 
 class AssignmentDetailAPIView(BaseView):
+    required = {"PUT": "user_assignments.update", "DELETE": "user_assignments.delete"}
+
     def put(self, request, pk):
         assignment = live_assignments(request).filter(pk=pk).first()
         if not assignment:
@@ -398,6 +445,8 @@ class AssignmentDetailAPIView(BaseView):
 
 class AssignmentImportAPIView(BaseView):
     """Excel rows: add / update mattum pannum, pazhaya data va delete pannaadhu."""
+    required = {"POST": "user_assignments.import"}
+
 
     def post(self, request):
         rows = request.data.get("rows")
