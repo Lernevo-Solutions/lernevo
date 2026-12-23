@@ -1,5 +1,6 @@
 # app/urls.py - UPDATE THIS
 from django.urls import path, include
+from app import Scheduler
 from rest_framework.routers import DefaultRouter
 
 # Add this import for views
@@ -43,6 +44,11 @@ from .trainer_views import (
     TrainerRolesChangeRoleAPIView,
 )
 from .views import UserAssignmentOptionsView, UserAssignmentViewSet
+from . import Scheduler as scheduler
+from . import timesheet
+from . import Onboarding, Offboarding
+from . import Jobportal, GoalsReview
+from . import Document, Performance, Payslip, LeavePermission
 from .content import urlpatterns as content_urls
 # ✅ ROUTER
 router = DefaultRouter()
@@ -103,7 +109,32 @@ urlpatterns = [
   path('roles/assign-trainer/', AssignTrainerAPIView.as_view(), name='roles-assign-trainer'),
   path('assignment-options/', UserAssignmentOptionsView.as_view(), name='assignment-options'),
     *content_urls,
-    
+  path("timesheet/setup/", timesheet.setup),
+    path("timesheet/entries/", timesheet.entries),
+    path("timesheet/entries/save/", timesheet.save_entry),
+    path("timesheet/entries/plan/", timesheet.plan_work),
+    path("timesheet/entries/approve/", timesheet.approve),
+    path("timesheet/entries/reset/", timesheet.reset),
+
+    path("onboarding/", Onboarding.onboarding),
+    path("offboarding/", Offboarding.cases),
+    path("offboarding/<int:pk>/", Offboarding.case_detail),
+
+    path("jobportal/", Jobportal.jobportal),
+    path("goals/", GoalsReview.goals),
+
+    path("documents/", Document.documents),
+    path("performance/", Performance.performance),
+    path("payslip/", Payslip.payslip),
+    path("leave-permission/", LeavePermission.leave_permission),
+
+    path("scheduler/plans/", scheduler.plans),
+    path("scheduler/plans/<int:pk>/", scheduler.plan_detail),
+    path("scheduler/plans/<int:pk>/ack/", scheduler.plan_ack),
+    path("scheduler/teams/", scheduler.teams),
+    path("scheduler/teams/<int:pk>/", scheduler.team_detail),
+    path("scheduler/managers/", scheduler.managers),
+    path("scheduler/managers/<int:pk>/", scheduler.manager_detail),
     # 🔥 IMPORTANT (ADD THIS LINE)
     path('', include(router.urls)),
 ]
