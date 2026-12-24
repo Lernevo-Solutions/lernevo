@@ -8,3 +8,5 @@ python-dotenv
 whitenoise==6.7.0
 google-cloud-aiplatform>=1.38.0
 reportlab
+PyMuPDF
+pytesseract>=0.3.10,<0.4
