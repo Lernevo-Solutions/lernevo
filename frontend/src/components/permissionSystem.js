@@ -303,3 +303,4 @@ export function getDefaultPermissionKeys(roleName) {
 export function notifyPermissionsChanged() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
 }
+
