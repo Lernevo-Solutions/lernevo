@@ -224,8 +224,14 @@ export function PermissionsProvider({ children }) {
     window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
   }, []);
   const hasPermission = useCallback((permissionKey) => {
+    // Allow Super Admin page navigation while leaving action permissions intact.
+    // The sidebar role selector alone must not grant access to another account.
+    const token = localStorage.getItem("auth_token") || localStorage.getItem("token");
+    const signedInRole = localStorage.getItem("user_role") || readJson("lernevo_user").role;
+    if (token && roleKeyFromName(signedInRole) === "super-admin" && roleKeyFromName(roleName) === "super-admin"
+      && /^[a-z_]+\.view$/.test(permissionKey) && ALL_PERMISSION_KEYS.includes(permissionKey)) return true;
     // Login pannirukkanga, aana server access innum varala: edhaiyum allow panna koodadhu
-    if (!serverAccess && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) return false;
+    if (!serverAccess && token) return false;
     const [module] = permissionKey.split(".");
     if (serverAccess?.managed && serverAccess.modules.includes(module)) {
       // edhaavadhu oru access irundhaa view um undu (backend access.py maadhiri)
@@ -236,7 +242,7 @@ export function PermissionsProvider({ children }) {
     const individual = signedIn ? stored?.[USER_OVERRIDES_KEY]?.[roleId]?.[signedIn] : null;
     if (individual && Object.prototype.hasOwnProperty.call(individual, permissionKey)) return individual[permissionKey] === true;
     return userGrant(permissionKey) ?? permissions.has(permissionKey);
-  }, [permissions, stored, roleId, serverAccess]);
+  }, [permissions, stored, roleId, roleName, serverAccess]);
   const assignPeoplePermissions = useCallback((targets, permissionKeys) => saveIndividualAssignments(organization, targets, permissionKeys), [organization]);
   const saveRolePermissions = useCallback((targetRoleId, nextPermissions) => {
     const next = { ...readOrganizationPermissions(organization), [targetRoleId]: nextPermissions };
