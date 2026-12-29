@@ -1,7 +1,11 @@
+import re
 from functools import wraps
 from django.core.exceptions import ValidationError, ObjectDoesNotExist
+from django.contrib.auth.models import User as AuthUser
 from django.core.mail import send_mail
+from django.core.validators import validate_email
 from django.db import transaction, IntegrityError
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateformat import format as dfmt
 from rest_framework.decorators import api_view, permission_classes
@@ -10,9 +14,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .GoalsReview import pick_org
+from .user import COUNTRY_CODES, PHONE_LENGTHS, handled_teams
 from .models import (OnboardingEmployee as Emp, OnboardingTask as Task, OnboardingDocumentType as DocType,
     OnboardingDocument as Doc, OrientationSession as Session, OnboardingSetupItem as Setup,
-    OnboardingMessage as Msg, OnboardingActivity as Activity, SchedulePlan as Plan, User)
+    OnboardingMessage as Msg, OnboardingActivity as Activity, SchedulePlan as Plan, Team, User)
 
 HR_ROLES = {"ADMIN", "SUPER_ADMIN", "HR_MANAGER"}
 DEFAULT_TASKS = ["Offer accepted", "Employee details collected", "Documents verified", "Welcome email sent", "IT setup request created"]
@@ -97,7 +102,7 @@ def sync_plans(me):
         put_plan(o, me)
 
 
-ACTION_KEYS = {"create": "create", "update": "update", "complete": "update", "delete": "delete",
+ACTION_KEYS = {"check_hire": "create", "create": "create", "update": "update", "complete": "update", "delete": "delete",
                "task_add": "tasks.manage", "task_update": "tasks.manage", "task_delete": "tasks.manage",
                "doc_add": "documents.manage", "doc_upload": "documents.manage", "doc_clear": "documents.manage",
                "doc_delete": "documents.manage", "doctype_save": "documents.types", "doctype_delete": "documents.types",
@@ -117,6 +122,64 @@ def check_action(me, action, d):
         return
     elif action in ACTION_KEYS:
         need(me, "onboarding." + ACTION_KEYS[action])
+
+
+def same_text(value):
+    return " ".join(str(value or "").split()).casefold()
+
+
+def contact_errors(d, org, current=None):
+    """Duplicate name / email and phone format. On update, only changed values are checked."""
+    errors = {}
+    hires = Emp.objects.filter(organization_id=org, is_delete=False)
+    if current:
+        hires = hires.exclude(pk=current.pk)
+
+    name = same_text(d.get("name"))
+    if name and (not current or name != same_text(current.name)):
+        users = User.objects.filter(organization_id=org, is_delete=False).select_related("auth_user")
+        taken = [e.name for e in hires] + [u.auth_user.get_full_name() or u.auth_user.username for u in users]
+        if name in map(same_text, taken):
+            errors["name"] = "An employee with this name already exists."
+
+    email = str(d.get("email") or "").strip().lower()
+    if email and (not current or email != current.email.lower()):
+        try:
+            validate_email(email)
+        except ValidationError:
+            errors["email"] = "Enter a valid email address."
+        else:
+            if (hires.filter(email__iexact=email).exists() or
+                    AuthUser.objects.filter(Q(email__iexact=email) | Q(username__iexact=email)).exists()):
+                errors["email"] = "An employee with this email already exists."
+
+    phone = str(d.get("phone") or "").strip()
+    if phone and (not current or phone != current.phone):
+        code, _, number = phone.partition(" ")
+        low, high = PHONE_LENGTHS.get(code, (0, 0))
+        if code not in COUNTRY_CODES or not re.fullmatch(r"[0-9]+", number) or not low <= len(number) <= high:
+            errors["phone"] = "Enter a country code and a valid phone number, e.g. +91 9876543210."
+    return errors
+
+
+def manager_options(org):
+    """Managers of this organization with the teams they handle."""
+    found = {}
+
+    def add(name, teams):
+        entry = found.setdefault(same_text(name), {"name": name, "teams": set()})
+        entry["teams"].update(teams)
+
+    users = User.objects.filter(organization_id=org, is_delete=False, is_active=True,
+                                role__name__in=["MANAGER", "HR_MANAGER"]
+                                ).select_related("auth_user", "organization").prefetch_related("organization__teams")
+    for u in users:
+        add(u.auth_user.get_full_name() or u.auth_user.username, [t.name for t in handled_teams(u)])
+    # managers added from the Scheduler
+    for t in Team.objects.filter(organization_id=org, is_delete=False, manager__is_delete=False).select_related("manager"):
+        add(t.manager.name, [t.name])
+    return [{"name": m["name"], "teams": sorted(m["teams"])}
+            for m in sorted(found.values(), key=lambda m: same_text(m["name"]))]
 
 
 def state(request, me):
@@ -154,6 +217,7 @@ def state(request, me):
     return {
         "orgs": getattr(me, "org_choices", []), "orgId": org,
         "employees": [visible(e) for e in emps],
+        "managers": manager_options(org),
         "documentTypes": list(DocType.objects.filter(organization_id=org).values("id", "name", "required", "archived")),
         "setupStatuses": {f"{s.employee_id}:{s.industry}:{s.title}": "Completed" if s.status == "Done" else s.status
                           for s in Setup.objects.filter(**live)},
@@ -189,8 +253,17 @@ def onboarding(request, me):
     def log(title, employee=None, note=False):
         Activity.objects.create(organization_id=org, employee=employee, title=title[:300], is_note=note, created_by=me)
 
+    if action == "check_hire":
+        return Response({"errors": contact_errors(d, org)})
+
     if action == "create":
-        data = {v: d[k] for k, v in FIELDS.items() if d.get(k)}
+        errors = contact_errors(d, org)
+        if errors:
+            raise ValidationError(list(errors.values()))
+        if not all(d.get(k) for k in ("name", "email", "position", "department", "employment", "joining")):
+            raise ValidationError("Please complete the required fields.")
+        # empty values are saved as empty, so model defaults are not filled in
+        data = {v: d[k] or "" for k, v in FIELDS.items() if k in d}
         e = Emp.objects.create(organization_id=org, **data)
         for i, title in enumerate(DEFAULT_TASKS):
             Task.objects.create(employee=e, title=title, order=i, owner=e.manager or e.hr_owner, due_date=e.joining_date)
@@ -199,6 +272,9 @@ def onboarding(request, me):
         log(f"{e.name} added to onboarding", e)
     elif action == "update":
         e = emp()
+        errors = contact_errors(d, org, e)
+        if errors:
+            raise ValidationError(list(errors.values()))
         for k, v in FIELDS.items():
             if k in d:
                 setattr(e, v, d[k])
