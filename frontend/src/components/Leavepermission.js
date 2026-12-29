@@ -22,7 +22,7 @@ const initials = (name) => name.split(" ").map((x) => x[0]).join("").slice(0, 2)
 const flag = (country) => ({ india: "🇮🇳", "united states": "🇺🇸", usa: "🇺🇸", "united kingdom": "🇬🇧", uk: "🇬🇧" }[String(country).toLowerCase()] || "🌐");
 const errorText = (err) => err.response?.data?.detail || (err.response ? `Error ${err.response.status}` : `Server reach aagala (${err.message})`);
 
-function Modal({ title, close, children }) { return <div className="lp-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}><section className="lp-modal" role="dialog" aria-modal="true" aria-label={title}><button className="lp-close" aria-label="Close" onClick={close}><X size={17} /></button><h2>{title}</h2>{children}</section></div>; }
+function Modal({ title, close, children, className = "" }) { return <div className="lp-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}><section className={`lp-modal ${className}`} role="dialog" aria-modal="true" aria-label={title}><button className="lp-close" aria-label="Close" onClick={close}><X size={17} /></button><h2>{title}</h2>{children}</section></div>; }
 function Status({ value }) { return <span className={`lp-status ${value.toLowerCase().replace(/ /g, "-")}`}>{value}</span>; }
 
 /* fields: [name, label, type, options, required] */
@@ -63,13 +63,14 @@ function HolidaySets({ data, post, busy }) {
 
     <section className="lp-card lp-set-detail">
       {!set ? <p className="lp-muted">No holiday sets yet. Create one to add holidays.</p> : <>
-        <div className="lp-card-heading"><div className="lp-set-title"><span className="lp-flag big">{flag(set.country)}</span><span><h2>{set.name}</h2><p>{set.description}</p></span></div><div className="lp-actions">
+        <div className="lp-card-heading lp-set-heading"><div className="lp-set-title"><span className="lp-flag big">{flag(set.country)}</span><span><h2>{set.name}</h2><p className="lp-set-scope">{[set.region, set.country].filter(Boolean).join(" · ") || "All locations"}</p>{set.description && <p>{set.description}</p>}</span></div><div className="lp-actions">
           {data.can.set_update && <button className="lp-button lp-button-outline" onClick={() => setModal({ kind: "set", initial: set })}><Pencil size={14} /> Edit</button>}
           {data.can.set_update && <button className="lp-button lp-button-outline" onClick={() => setModal({ kind: "holiday", initial: { name: "", date: `${set.year}-01-01`, scope: set.region || set.country, type: "National" } })}><Plus size={15} /> Add Holiday</button>}
           {data.can.set_assign && <button className="lp-button" disabled={!set.holidays.length} onClick={() => setModal({ kind: "assign" })}><Send size={14} /> Assign Holidays</button>}
           {data.can.set_delete && <button className="lp-icon-action danger" title="Delete holiday set" onClick={() => window.confirm(`Delete ${set.name} and its assignments?`) && post("delete_set", { id: set.id }, "Holiday set deleted.")}><Trash2 size={15} /></button>}
         </div></div>
         <div className="lp-set-stats"><div><CalendarDays /><b>{set.holidays.length}</b><small>Total Holidays</small></div><div><Users /><b>{assigned.filter((a) => a.type === "Team").length}</b><small>Teams Assigned</small></div><div><UserRound /><b>{assigned.filter((a) => a.type === "Individual").length}</b><small>Employees Assigned</small></div></div>
+        <div className="lp-assigned-summary"><b>Holidays Assigned To</b><span>{assigned.length ? [...new Set(assigned.map((a) => a.to))].join(", ") : "No teams or employees assigned"}</span></div>
         <div className="lp-subtabs">{[["Holidays", set.holidays.length], ["Assigned To", assigned.length]].map(([t, n]) => <button key={t} className={sub === t ? "active" : ""} onClick={() => setSub(t)}>{t} ({n})</button>)}</div>
         {sub === "Holidays" ? <>
           <div className="lp-filter-row"><label className="lp-search"><Search size={15} /><input value={holidayQuery} onChange={(e) => setHolidayQuery(e.target.value)} placeholder="Search holidays…" /></label></div>
@@ -86,16 +87,20 @@ function HolidaySets({ data, post, busy }) {
 
     {modal?.kind === "set" && <Modal title={modal.initial.id ? "Edit Holiday Set" : "Create Holiday Set"} close={close}><Form busy={busy} close={close} initial={modal.initial} submit={(v) => save("save_set", v)} fields={[["name", "Holiday set name", "text", null, true], ["country", "Country"], ["region", "Region / State"], ["year", "Year", "number", null, true], ["description", "Description", "textarea"]]} /></Modal>}
     {modal?.kind === "holiday" && <Modal title={modal.initial.id ? "Edit Holiday" : "Add Holiday"} close={close}><Form busy={busy} close={close} initial={modal.initial} submit={(v) => save("save_holiday", { ...v, setId: set.id })} fields={[["name", "Holiday name", "text", null, true], ["date", "Date", "date", null, true], ["scope", "Scope"], ["type", "Type", "select", ["National", "Regional", "Company"].map((x) => [x, x])]]} /></Modal>}
-    {modal?.kind === "assign" && <Modal title="Assign Holidays" close={close}><AssignForm data={data} set={set} picked={picked} busy={busy} close={close} submit={(v) => save("assign", v)} /></Modal>}
+    {modal?.kind === "assign" && <Modal title="Assign Holidays" close={close} className="lp-holiday-assign-modal"><AssignForm data={data} set={set} picked={picked} busy={busy} close={close} submit={(v) => save("assign", v)} /></Modal>}
   </div>;
 }
 
 function AssignForm({ data, set, picked, busy, close, submit }) {
-  const [v, setV] = useState({ type: "Team", target: "", entireSet: !picked.length, from: `${set.year}-01-01`, until: `${set.year}-12-31`, note: "" });
+  const dates = set.holidays.map((h) => h.date).sort();
+  const first = `${set.year}-01-01`, last = `${set.year}-12-31`;
+  const [v, setV] = useState({ type: "Team", target: "", entireSet: !picked.length,
+    from: dates[0] && dates[0] < first ? dates[0] : first,
+    until: dates.length && dates[dates.length - 1] > last ? dates[dates.length - 1] : last, note: "" });
   const targets = v.type === "Team" ? data.teams : data.employees;
-  return <form className="lp-form" onSubmit={(e) => { e.preventDefault(); submit({ ...v, setId: set.id, holidayIds: picked }); }}>
+  return <form className="lp-form lp-holiday-assign-form" onSubmit={(e) => { e.preventDefault(); submit({ ...v, setId: set.id, holidayIds: picked }); }}>
     <fieldset><legend>Assign to *</legend>{["Team", "Individual"].map((t) => <label className="lp-radio" key={t}><input type="radio" name="assignTo" checked={v.type === t} onChange={() => setV({ ...v, type: t, target: "" })} /> {t === "Team" ? "Team" : "Individual Employee"}</label>)}</fieldset>
-    <label>Select {v.type}<select required value={v.target} onChange={(e) => setV({ ...v, target: e.target.value })}><option value="">Choose…</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+    <label>Select {v.type === "Team" ? "Team" : "Employee"}<select required value={v.target} onChange={(e) => setV({ ...v, target: e.target.value })}><option value="">Choose…</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
     <fieldset><legend>Apply for *</legend>
       <label className="lp-radio"><input type="radio" name="apply" checked={!v.entireSet} disabled={!picked.length} onChange={() => setV({ ...v, entireSet: false })} /> Selected holidays ({picked.length})</label>
       <label className="lp-radio"><input type="radio" name="apply" checked={v.entireSet} onChange={() => setV({ ...v, entireSet: true })} /> Entire holiday set</label>
@@ -213,8 +218,9 @@ export default function LeavePermission({ organizationId }) {
   const tabs = [...(data.can.holidays ? ["Holiday Sets"] : []), "Holiday Calendar", "Permissions"];
   const current = tab || tabs[0];
   return <main className="lp-page">
-    <header className="lp-page-heading"><div><h1>Leave and Permissions</h1><p>Manage holiday calendars and short-duration permissions.</p></div></header>
-    {!organizationId && <OrgPicker orgs={data.orgs} value={data.orgId} onChange={setOrg} />}
+    <header className="lp-page-heading"><div><h1>Leave and Permissions</h1><p>Manage holiday calendars and short-duration permissions.</p></div>
+      {!organizationId && data.orgs?.length > 0 && <div className="lp-org-control"><OrgPicker orgs={data.orgs} value={data.orgId} onChange={setOrg} /></div>}
+    </header>
     <nav className="lp-tabs" role="tablist" aria-label="Leave and permissions">{tabs.map((t) => <button key={t} role="tab" aria-selected={current === t} onClick={() => setTab(t)}><span>{t === "Permissions" ? <Clock3 size={16} /> : <CalendarDays size={16} />}</span>{t}</button>)}</nav>
     {current === "Holiday Sets" && <HolidaySets key={data.orgId} data={data} post={post} busy={busy} />}
     {current === "Holiday Calendar" && <HolidayCalendar key={data.orgId} sets={data.sets} />}

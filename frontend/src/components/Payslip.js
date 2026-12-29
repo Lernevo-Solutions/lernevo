@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { CalendarDays, ChevronDown, Download, FileSpreadsheet, FileText, Layers, Mail, Pencil, Plus, Trash2, Users, Clock3, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarDays, CheckCircle2, ChevronDown, Download, FileSpreadsheet, FileText, Layers, Mail, Pencil, Plus, Trash2, Users, Clock3, X } from "lucide-react";
 import { jsPDF } from "jspdf";
 import * as XLSX from "xlsx";
 import PayslipTypes, { evaluate } from "./PayslipTypes";
@@ -32,12 +32,18 @@ export default function Payslip({ organizationId }) {
   const [data, setData] = useState(null);
   const [month, setMonth] = useState(months[0]);
   const [dialog, setDialog] = useState(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(null);
+  const noticeTimer = useRef(null);
   const [busy, setBusy] = useState(false);
   const [showTypes, setShowTypes] = useState(false);
   const [open, setOpen] = useState(null);
 
-  const notify = (m) => { setNotice(m); setTimeout(() => setNotice(""), 5000); };
+  const notify = (message, kind = "") => {
+    clearTimeout(noticeTimer.current);
+    setNotice({ message, kind });
+    noticeTimer.current = setTimeout(() => setNotice(null), 5000);
+  };
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
   const load = useCallback(() => api.get("payslip/", { params: { month, org: org || undefined } }).then((r) => setData(r.data.state)).catch((e) => notify(errorText(e))), [month, org]);
   useEffect(() => { load(); }, [load]);
 
@@ -46,13 +52,16 @@ export default function Payslip({ organizationId }) {
     setBusy(true);
     try {
       const r = (await api.post("payslip/", { action, month, ...fields }, { params: { org: org || undefined } })).data;
-      setData(r.state); if (done) notify(done);
+      setData(r.state); if (done) notify(done, action === "save_template" ? "template-success" : "");
       return r;
-    } catch (e) { notify(errorText(e)); return null; }
+    } catch (e) { notify(errorText(e), action === "save_template" ? "template-error" : ""); return null; }
     finally { setBusy(false); }
   };
 
-  const toast = notice && <div className="pay-toast" role="status">{notice}</div>;
+  const toast = notice && <div className={`pay-toast ${notice.kind ? `pay-toast-${notice.kind}` : ""}`} role={notice.kind === "template-error" ? "alert" : "status"}>
+    {notice.kind === "template-success" && <CheckCircle2 className="pay-toast-icon" size={18} aria-hidden="true" />}
+    <span>{notice.message}</span>
+  </div>;
   if (!data) return <div className="pay-admin-layout"><main className="pay-admin-main"><p>Loading payslips…</p></main>{toast}</div>;
 
   const mySlips = <div className="pay-team-table-wrap"><table className="pay-team-table"><thead><tr><th>Pay period</th><th>Payslip no.</th><th>Net pay</th><th /></tr></thead><tbody>
@@ -89,23 +98,25 @@ export default function Payslip({ organizationId }) {
   };
 
   return <div className="pay-admin-layout"><main className="pay-admin-main">
-    {!organizationId && <OrgPicker orgs={data.orgs} value={data.orgId} onChange={(id) => { setDialog(null); setOpen(null); setOrg(id); }} />}
-    <header className="pay-admin-heading"><div><p>Review, generate and send employee payslips.</p></div>{!showTypes && <div className="pay-header-actions">
+    {!showTypes && <header className="pay-admin-heading"><div><p>Review, generate and send employee payslips.</p></div><div className="pay-header-actions">
       {can.manage && <button className="pay-btn pay-types-entry" onClick={() => setShowTypes(true)}><Layers size={16} />Payslip Types</button>}
       {can.manage && <button className="pay-btn pay-btn-quiet" onClick={() => setDialog({ type: "team" })}><Plus size={16} />Add Team</button>}
       <button className="pay-btn pay-btn-quiet" onClick={() => exportData("excel")}><FileSpreadsheet size={16} />Excel</button>
       <button className="pay-btn pay-btn-quiet" onClick={() => exportData("pdf")}><FileText size={16} />PDF</button>
       {can.email && <button className="pay-btn pay-btn-primary" onClick={() => openEmail(generated)}><Mail size={16} />Send Email</button>}
-    </div>}</header>
+    </div></header>}
 
-    {showTypes ? <PayslipTypes templates={templates} month={month} onBack={() => setShowTypes(false)} onSave={(t) => post("save_template", { id: t.id, earnings: t.earnings, deductions: t.deductions }, `${t.title} saved.`)} /> : <>
+    {showTypes ? <PayslipTypes templates={templates} month={month} onBack={() => setShowTypes(false)} onSave={(t) => post("save_template", { id: t.id, earnings: t.earnings, deductions: t.deductions }, `${t.title} template saved successfully!`)} /> : <>
       <section className="pay-summary-grid">
         <Summary icon={<Users />} label="Total employees" value={employees.length} tone="blue" />
         <Summary icon={<FileText />} label="Generated payslips" value={generated.length} tone="green" />
         <Summary icon={<Clock3 />} label="Pending generation" value={employees.length - generated.length} tone="amber" />
         <Summary icon={<span className="pay-rupee">₹</span>} label="Net payroll" value={money(generated.reduce((s, e) => s + e.net, 0))} tone="violet" />
       </section>
-      <section className="pay-team-section"><div className="pay-team-heading"><div><h2>Teams</h2></div><div className="pay-team-heading-controls"><label><CalendarDays size={16} /><select aria-label="Pay period" value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select></label></div></div>
+      <section className="pay-team-section"><div className="pay-team-heading"><div><h2>Teams</h2></div><div className="pay-team-heading-controls">
+        {!organizationId && data.orgs?.length > 0 && <div className="pay-team-org"><OrgPicker orgs={data.orgs} value={data.orgId} onChange={(id) => { setDialog(null); setOpen(null); setOrg(id); }} /></div>}
+        <label className="pay-period-picker"><CalendarDays size={16} aria-hidden="true" /><select aria-label="Pay period" value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select></label>
+      </div></div>
         <div className="pay-team-list">{groups.map((team) => {
           const isOpen = open === team.id;
           const ready = team.members.filter((e) => e.status === "Pending" && e.approval === "Approved");

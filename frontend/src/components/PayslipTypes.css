@@ -9,3 +9,17 @@
 .pt-card{cursor:pointer}.pt-card:focus-visible{outline:3px solid #9fc2ff;outline-offset:2px}
 
 .pt-save:disabled{opacity:.55;cursor:not-allowed}
+
+.pay-toast-template-success,.pay-toast-template-error{top:24px;bottom:auto;z-index:1300}
+.pay-toast-template-error{border-color:#f1cbd0;background:#fff3f4;color:#a13343}
+
+.pay-admin-layout .pt-page{padding:0 0 20px}
+.pay-admin-layout .pt-overlay{z-index:1950}
+.pay-admin-layout .pt-page-top{margin:0 0 12px}
+.pay-admin-layout .pt-title{margin:0 0 14px}
+.pay-admin-layout .pt-title h2{margin:3px 0 4px}
+.pay-admin-layout .pt-grid{gap:12px}
+@media(max-width:760px){
+  .pay-admin-layout .pt-page-top{flex-direction:row;align-items:center}
+  .pay-admin-layout .pt-session-note{padding:0}
+}

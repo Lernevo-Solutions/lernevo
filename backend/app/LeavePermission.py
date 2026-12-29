@@ -276,8 +276,6 @@ def act(me, is_hr, d):
         for field in ("name", "description", "country", "region"):
             setattr(s, field, str(d.get(field, "")).strip())
         s.year = int(d.get("year") or timezone.localdate().year)
-        if s.pk and s.holidays.filter(is_delete=False).exclude(date__year=s.year).exists():
-            raise ValidationError("This set has holidays from another year. Create a new set instead.")
         s.full_clean()
         s.save()
     elif action == "delete_set":
@@ -291,8 +289,6 @@ def act(me, is_hr, d):
         h = s.holidays.get(pk=d["id"], is_delete=False) if d.get("id") else Holiday(holiday_set=s)
         h.name, h.date = str(d.get("name", "")).strip(), day(d.get("date"))
         h.scope, h.holiday_type = str(d.get("scope", "")).strip(), d.get("type") or "National"
-        if h.date.year != s.year:
-            raise ValidationError(f"Pick a date in {s.year}.")
         h.full_clean()
         h.save()
     elif action == "delete_holiday":

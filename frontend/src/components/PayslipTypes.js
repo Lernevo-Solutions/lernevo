@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BriefcaseBusiness, CalendarDays, Clock3, Coins, FileText, Layers, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import "./PayslipTypes.css";
 
@@ -36,6 +36,8 @@ export default function PayslipTypes({ templates, onBack, onSave }) {
   const [rowDraft, setRowDraft] = useState(null);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const active = templates.find((config) => config.id === activeId);
   const totals = useMemo(() => {
     if (!draft) return { earnings: 0, deductions: 0, net: 0 };
@@ -46,7 +48,7 @@ export default function PayslipTypes({ templates, onBack, onSave }) {
   useEffect(() => {
     if (!activeId) return undefined;
     const onKeyDown = (event) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || savingRef.current) return;
       if (dirty && !window.confirm("Discard your unsaved template edits?")) return;
       setActiveId(null); setDraft(null); setEditing(null); setRowDraft(null); setError(""); setDirty(false);
     };
@@ -56,6 +58,7 @@ export default function PayslipTypes({ templates, onBack, onSave }) {
 
   const openTemplate = (id) => { setActiveId(id); setDraft(clone(templates.find((config) => config.id === id))); setTab("preview"); setEditing(null); setError(""); setDirty(false); };
   const closeTemplate = (discard = false) => {
+    if (savingRef.current) return;
     if (dirty && !discard && !window.confirm("Discard your unsaved template edits?")) return;
     setActiveId(null); setDraft(null); setEditing(null); setRowDraft(null); setError(""); setDirty(false);
   };
@@ -88,13 +91,28 @@ export default function PayslipTypes({ templates, onBack, onSave }) {
     setDraft((current) => ({ ...current, [section]: current[section].filter((row) => row.id !== item.id) })); setDirty(true);
   };
   const saveTemplate = async () => {
+    if (savingRef.current || editing || !draft) return;
     const all = [...draft.earnings, ...draft.deductions];
     const invalidReference = all.find((item) => item.type === "percent" && item.baseId && !draft.earnings.some((earning) => earning.id === item.baseId));
     if (invalidReference) { setError(`${invalidReference.name} refers to a missing earning component.`); return; }
     const earningsById = Object.fromEntries(draft.earnings.map((item) => [item.id, item]));
     const hasCycle = (id, seen = new Set()) => { const item = earningsById[id]; if (!item || item.type !== "percent" || !item.baseId) return false; if (seen.has(id) || seen.has(item.baseId)) return true; const next = new Set(seen); next.add(id); return hasCycle(item.baseId, next); };
     if (draft.earnings.some((item) => hasCycle(item.id))) { setError("Calculation rules cannot refer to each other in a circular loop."); return; }
-    if (await onSave(draft)) { setDirty(false); setError(""); }
+    savingRef.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await onSave(draft);
+      if (result) {
+        savingRef.current = false;
+        closeTemplate(true);
+      }
+    } catch {
+      setError("Could not save the template. Please try again.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   return <section className="pt-page" aria-label="Payslip types">
@@ -106,9 +124,9 @@ export default function PayslipTypes({ templates, onBack, onSave }) {
     })}</div>
 
     {active && draft && <div className="pt-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) closeTemplate(); }}><section className="pt-modal" role="dialog" aria-modal="true" aria-labelledby="pt-modal-title" onMouseDown={(event) => event.stopPropagation()}>
-      <header className="pt-modal-head"><div className="pt-modal-identity"><span className="pt-card-icon"><FileText size={20}/></span><div><h2 id="pt-modal-title">{draft.title}</h2><p>{draft.description}</p></div></div><button className="pt-close" aria-label="Close template" onClick={() => closeTemplate()}><X size={19}/></button></header>
-      <div className="pt-tabs" role="tablist" aria-label="Template information"><button role="tab" aria-selected={tab === "preview"} className={tab === "preview" ? "is-active" : ""} onClick={() => setTab("preview")}>Template Preview</button><button role="tab" aria-selected={tab === "details"} className={tab === "details" ? "is-active" : ""} onClick={() => setTab("details")}>Calculation Details</button></div>
-      <div className="pt-modal-content">
+      <header className="pt-modal-head"><div className="pt-modal-identity"><span className="pt-card-icon"><FileText size={20}/></span><div><h2 id="pt-modal-title">{draft.title}</h2><p>{draft.description}</p></div></div><button className="pt-close" aria-label="Close template" disabled={saving} onClick={() => closeTemplate()}><X size={19}/></button></header>
+      <div className="pt-tabs" role="tablist" aria-label="Template information"><button role="tab" disabled={saving} aria-selected={tab === "preview"} className={tab === "preview" ? "is-active" : ""} onClick={() => setTab("preview")}>Template Preview</button><button role="tab" disabled={saving} aria-selected={tab === "details"} className={tab === "details" ? "is-active" : ""} onClick={() => setTab("details")}>Calculation Details</button></div>
+      <div className="pt-modal-content" inert={saving}>
         {tab === "preview" ? <>
           <div className="pt-ledger-grid"><Ledger title="Earnings" tone="earning" items={draft.earnings} allEarnings={draft.earnings} editing={editing} rowDraft={rowDraft} error={error} setRowDraft={setRowDraft} startEdit={startEdit} saveRow={saveRow} cancelEdit={() => { setEditing(null); setRowDraft(null); setError(""); }} removeRow={removeRow} onAdd={() => addRow("earnings")}/><Ledger title="Deductions" tone="deduction" items={draft.deductions} allEarnings={draft.earnings} editing={editing} rowDraft={rowDraft} error={error} setRowDraft={setRowDraft} startEdit={startEdit} saveRow={saveRow} cancelEdit={() => { setEditing(null); setRowDraft(null); setError(""); }} removeRow={removeRow} onAdd={() => addRow("deductions")}/></div>
           <div className="pt-net"><span><small>NET PAY</small><strong>{currency(totals.net)}</strong></span><p>{currency(totals.earnings)} total earnings − {currency(totals.deductions)} total deductions</p></div>
@@ -121,7 +139,7 @@ export default function PayslipTypes({ templates, onBack, onSave }) {
         </>}
         {error && <p className="pt-error" role="alert">{error}</p>}
       </div>
-      <footer className="pt-footer"><span>{editing ? "Save or cancel the component edit to continue." : "Saved templates apply to pending payslips."}</span><div><button className="pt-cancel" onClick={() => closeTemplate(true)}>Cancel</button><button className="pt-save" disabled={Boolean(editing)} onClick={saveTemplate}><Save size={15}/>Save Template</button></div></footer>
+      <footer className="pt-footer"><span>{editing ? "Save or cancel the component edit to continue." : "Saved templates apply to pending payslips."}</span><div><button className="pt-cancel" disabled={saving} onClick={() => closeTemplate(true)}>Cancel</button><button className="pt-save" disabled={Boolean(editing) || saving} onClick={saveTemplate}><Save size={15}/>{saving ? "Saving…" : "Save Template"}</button></div></footer>
     </section></div>}
   </section>;
 }
