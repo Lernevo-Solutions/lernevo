@@ -132,6 +132,12 @@ function AssignModal({ initial, options, organizationFilter, onClose, onSave }) 
   );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [userSearch, setUserSearch] = useState(initial ? `${initial.userName} (${initial.email})` : "");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [jobOptions, setJobOptions] = useState([]);
+  const [jobOrganization, setJobOrganization] = useState("");
+  const [jobLoading, setJobLoading] = useState(false);
+  const [jobError, setJobError] = useState("");
 
   const update = (key, value) => { setForm((f) => ({ ...f, [key]: value })); setError(""); };
 
@@ -141,10 +147,45 @@ function AssignModal({ initial, options, organizationFilter, onClose, onSave }) 
     users.push({ id: initial.userId, name: initial.userName, email: initial.email, organization: initial.organization });
   }
   const selected = users.find((u) => u.id === form.userId);
-  const jobs = options.jobCodes.filter((j) => j.organization === selected?.organization);
+  const query = userSearch.trim().toLowerCase();
+  const matches = users.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(query));
+
+  useEffect(() => {
+    let cancelled = false;
+    setJobOptions([]);
+    setJobOrganization("");
+    setJobError("");
+    if (!form.userId) {
+      setJobLoading(false);
+      return () => { cancelled = true; };
+    }
+    setJobLoading(true);
+    const params = { userId: form.userId };
+    if (initial?.userId === form.userId) params.assignmentId = initial.id;
+    api.get("/user-assignments/job-codes/", { params })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setJobOptions(data.jobCodes);
+        setJobOrganization(data.organization);
+        const preferred = initial?.userId === form.userId && data.jobCodes.some((j) => j.id === initial.jobCodeId)
+          ? initial.jobCodeId : data.preferredJobCodeId;
+        setForm((f) => ({ ...f, jobCodeId: preferred ? String(preferred) : "" }));
+      })
+      .catch((err) => { if (!cancelled) setJobError(errorText(err)); })
+      .finally(() => { if (!cancelled) setJobLoading(false); });
+    return () => { cancelled = true; };
+  }, [form.userId, initial]);
+
+  const selectUser = (user) => {
+    setForm((f) => ({ ...f, userId: user.id, jobCodeId: "" }));
+    setUserSearch(`${user.name} (${user.email})`);
+    setSearchOpen(false);
+    setError("");
+  };
 
   const submit = async () => {
     if (!form.userId) return setError("Select a user");
+    if (!form.jobCodeId || jobLoading || jobError) return setError("Select a job code");
     setSaving(true);
     try {
       await onSave({ userId: form.userId, jobCodeId: form.jobCodeId, startDate: form.startDate, status: form.status });
@@ -163,30 +204,33 @@ function AssignModal({ initial, options, organizationFilter, onClose, onSave }) 
         </div>
 
         <div className="admin-modal-body">
-          <label>
-            User
-            <select
-              value={form.userId}
-              onChange={(e) => { setForm((f) => ({ ...f, userId: e.target.value, jobCodeId: "" })); setError(""); }}
-            >
-              <option value="">Select user</option>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
-            </select>
-          </label>
+          <div className="ua-user-search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setSearchOpen(false); }}>
+            <label htmlFor="ua-user-search">User</label>
+            <input id="ua-user-search" value={userSearch} placeholder="Search by name or email" autoComplete="off"
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => {
+                setUserSearch(e.target.value);
+                setForm((f) => ({ ...f, userId: "", jobCodeId: "" }));
+                setSearchOpen(true);
+                setError("");
+              }} />
+            {searchOpen && <div className="ua-user-results">
+              {matches.length ? matches.map((u) => <button type="button" key={u.id} onClick={() => selectUser(u)}>{u.name} ({u.email})</button>) : <span>No matching users</span>}
+            </div>}
+          </div>
           <label>
             Organization
-            <input value={selected?.organization || ""} readOnly placeholder="Filled from the user" />
+            <input value={jobOrganization} readOnly placeholder="Filled from the user" />
           </label>
           <label>
             Job Code
-            <select value={form.jobCodeId} onChange={(e) => update("jobCodeId", e.target.value)}>
-              <option value="">Select job code</option>
-              {jobs.map((j) => <option key={j.id} value={j.id}>{j.label}</option>)}
-              {initial?.jobCodeId && form.userId === initial.userId && !jobs.some((j) => j.id === initial.jobCodeId) && (
-                <option value={initial.jobCodeId}>{initial.jobCode}</option>
-              )}
+            <select value={form.jobCodeId} disabled={!selected || jobLoading || !!jobError} onChange={(e) => update("jobCodeId", e.target.value)}>
+              <option value="">{jobLoading ? "Loading job codes..." : "Select job code"}</option>
+              {jobOptions.map((j) => <option key={j.id} value={j.id}>{j.label}</option>)}
             </select>
           </label>
+          {jobError && <div className="import-error" role="alert">{jobError}</div>}
+          {selected && !jobLoading && !jobError && !jobOptions.length && <div>No active job codes for this organization.</div>}
 
           <label>
             Start Date

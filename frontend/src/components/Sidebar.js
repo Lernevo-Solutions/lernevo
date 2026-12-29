@@ -90,8 +90,8 @@ export const NAV_SECTIONS = [
     items: [
       { icon: Building2, label: "Organizations" },
       { icon: Users, label: "Users" },
-      { icon: UserCog, label: "User Assignments" },
       { icon: Briefcase, label: "Job Codes" },
+      { icon: UserCog, label: "User Assignments" },
       { icon: UserCog, label: "Permissions" },
     ],
   },
