@@ -69,7 +69,53 @@ function Modal({ title, subtitle, onClose, size = "md", children }) {
 }
 
 /* ---------- Add / Edit form ---------- */
+// Phone: "+91 9876543210" format. Country code-ku etha digit count [min, max]
+const PHONE_LENGTHS = { "+91": [10, 10], "+1": [10, 10], "+44": [10, 10], "+971": [9, 9], "+65": [8, 8], "+61": [9, 9],
+  "+49": [10, 11], "+33": [9, 9], "+81": [9, 10], "+27": [9, 9], "+64": [8, 10] };
+const splitPhone = (value) => {
+  const text = String(value || "").replace(/ /g, "");
+  const found = Object.keys(PHONE_LENGTHS).sort((a, b) => b.length - a.length).find((c) => text.startsWith(c));
+  return { code: found || "+91", number: (found ? text.slice(found.length) : text).replace(/\D/g, "") };
+};
+const validPhone = (value) => {
+  const text = String(value || "").replace(/ /g, "");
+  const { code, number } = splitPhone(text);
+  const [min, max] = PHONE_LENGTHS[code];
+  const known = !text.startsWith("+") || text.startsWith(code);
+  return known && number.length >= min && number.length <= max;
+};
+const phoneError = (value) => {
+  const { code } = splitPhone(value);
+  const [min, max] = PHONE_LENGTHS[code];
+  return `Enter a ${min === max ? min : `${min}-${max}`} digit number for ${code}`;
+};
+
+function PhoneInput({ value, onChange, readOnly, required }) {
+  const parts = splitPhone(value);
+  const [chosen, setChosen] = useState(parts.code); // number empty-a irukkum bodhu code-a nyabagam vechukka
+  const code = value ? parts.code : chosen;
+  const emit = (c, n) => { setChosen(c); onChange(n ? `${c} ${n}` : ""); };
+  const type = (e) => {
+    const text = e.target.value;
+    const next = text.trim().startsWith("+") ? splitPhone(text) : { code, number: text.replace(/\D/g, "") };
+    emit(next.code, next.number.slice(0, PHONE_LENGTHS[next.code][1]));
+  };
+  return (
+    <div style={{ display: "flex", gap: 8 }}>
+      <select aria-label="Country code" value={code} disabled={readOnly} onChange={(e) => emit(e.target.value, parts.number)}
+        style={{ flex: "0 0 96px", width: 96 }}>
+        {Object.keys(PHONE_LENGTHS).map((c) => <option key={c}>{c}</option>)}
+      </select>
+      <input type="tel" inputMode="numeric" aria-label="Phone number" value={parts.number} onChange={type}
+        readOnly={readOnly} required={required} style={{ flex: 1, minWidth: 0 }}
+        ref={(el) => el?.setCustomValidity(readOnly || !value || validPhone(value) ? "" : phoneError(value))} />
+    </div>
+  );
+}
+
 const dateLabel = (type) => (type === "Resignation" ? "Resignation date" : type === "Termination" ? "Termination date" : "");
+// Last working day: joining date-kum resignation / termination date-kum munnadi irukka koodadhu
+const minLastDay = (e) => [e.joinedOn, dateLabel(e.exitType) ? e.resignedOn : ""].filter(Boolean).sort().pop();
 
 function EmployeeForm({ initial, orgId, taken, onSave, onClose }) {
   const isNew = !initial.id;
@@ -107,8 +153,9 @@ function EmployeeForm({ initial, orgId, taken, onSave, onClose }) {
   };
 
   // read-only when the value came from the record; open only if the record does not have it
+  const isLocked = (k, source) => !isNew || !picked || Boolean(source && f[k] && (k !== "phone" || validPhone(source)));
   const auto = (k, label, source, props = {}) => {
-    const locked = !isNew || !picked || Boolean(source && f[k]);
+    const locked = isLocked(k, source);
     return (
       <label className="ob-field">{label}
         <input required value={f[k] || ""} onChange={set(k)} {...props} readOnly={locked} />
@@ -137,7 +184,10 @@ function EmployeeForm({ initial, orgId, taken, onSave, onClose }) {
         {auto("name", "Full name", picked?.name)}
         {auto("empId", "Employee ID", picked?.user_code)}
         {auto("email", "Email", picked?.email, { type: "email" })}
-        {auto("phone", "Phone", picked?.phone)}
+        <div className="ob-field">Phone
+          <PhoneInput required value={f.phone} readOnly={isLocked("phone", picked?.phone)} onChange={(phone) => setF({ ...f, phone })} />
+          {picked && f.phone && !validPhone(f.phone) && <small role="alert" style={{ color: "#dc2626" }}>{phoneError(f.phone)}</small>}
+        </div>
         {auto("designation", "Designation", picked?.designation)}
         {isNew && picked && !DEPARTMENTS.includes(picked.department) ? (
           <label className="ob-field">Department
@@ -161,7 +211,7 @@ function EmployeeForm({ initial, orgId, taken, onSave, onClose }) {
           </label>
         )}
         <label className="ob-field">Last working day
-          <input required type="date" min={f.joinedOn || undefined} value={f.lastWorkingDay || ""} onChange={set("lastWorkingDay")} />
+          <input required type="date" min={minLastDay(f)} value={f.lastWorkingDay || ""} onChange={set("lastWorkingDay")} />
         </label>
         <label className="ob-field ob-full">Reason for leaving
           <textarea required rows="3" maxLength={255} value={f.reason} onChange={(e) => { e.target.setCustomValidity(e.target.value.trim() ? "" : "Enter the reason"); set("reason")(e); }} />
@@ -182,6 +232,9 @@ const EMPLOYEE_KEYS = ["name", "empId", "designation", "manager", "joinedOn", "p
 function Details({ emp, patch, onRelieve, onClose }) {
   const done = doneCount(emp);
   const locked = statusOf(emp) === "Relieved";
+  // thappaana pazhaya phone na edit panna open ah irukkum
+  const phoneLock = useRef({});
+  if (phoneLock.current.id !== emp.id) phoneLock.current = { id: emp.id, locked: validPhone(emp.phone) };
   const toggle = (key) => patch({ checklist: { ...emp.checklist, [key]: !emp.checklist[key] } });
 
   const steps = [
@@ -239,8 +292,9 @@ function Details({ emp, patch, onRelieve, onClose }) {
                 Rating
                 <div className="ob-stars" role="radiogroup" aria-label="Exit interview rating">
                   {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} type="button" role="radio" aria-checked={emp.rating === n} aria-label={`${n} of 5`}
-                      className={n <= emp.rating ? "is-on" : ""} onClick={() => patch({ rating: emp.rating === n ? 0 : n })}>★</button>
+                    <button key={n} type="button" role="radio" aria-checked={Number(emp.rating) === n} aria-label={`${n} of 5`}
+                      className={n <= Number(emp.rating) ? "is-on" : ""} style={{ color: n <= Number(emp.rating) ? "#f59e0b" : "#cbd5e1" }}
+                      onClick={() => patch({ rating: Number(emp.rating) === n ? 0 : n })}>★</button>
                   ))}
                 </div>
               </div>
@@ -266,7 +320,10 @@ function Details({ emp, patch, onRelieve, onClose }) {
               <label className="ob-field">Department<input readOnly value={emp.department} /></label>
               {F("manager", "Reporting manager")}
               {F("joinedOn", "Joined on", { type: "date" })}
-              {F("phone", "Phone", { type: "tel" })}
+              <div className="ob-field">Phone
+                <PhoneInput key={emp.id} value={emp.phone} readOnly={phoneLock.current.locked} onChange={(phone) => patch({ phone })} />
+                {emp.phone && !validPhone(emp.phone) && <small role="alert" style={{ color: "#dc2626" }}>{phoneError(emp.phone)}</small>}
+              </div>
               {F("email", "Email", { type: "email" })}
             </div>
           </section>
@@ -279,7 +336,7 @@ function Details({ emp, patch, onRelieve, onClose }) {
             </div>
             <div className="ob-editgrid ob-editgrid--dates">
               {dateLabel(emp.exitType) && F("resignedOn", dateLabel(emp.exitType), { type: "date" })}
-              {F("lastWorkingDay", "Last working day", { type: "date", required: true, min: emp.joinedOn || undefined })}
+              {F("lastWorkingDay", "Last working day", { type: "date", required: true, min: minLastDay(emp) })}
               {locked && F("relievedOn", "Relieved on", { type: "date" })}
             </div>
           </section>
@@ -352,12 +409,22 @@ export default function Offboarding({ organizationId }) {
   // update the screen at once, save after the user stops typing
   const patch = (id, p) => {
     if (!Object.entries(p).every(([k, v]) => allowed(k, v))) return denied();
+    if ("lastWorkingDay" in p || "resignedOn" in p || "exitType" in p) {
+      const next = { ...emps.find((e) => e.id === id), ...p };
+      const exitDate = dateLabel(next.exitType) ? next.resignedOn : "";
+      if (exitDate >= "1900" && next.lastWorkingDay >= "1900" && next.lastWorkingDay < exitDate)
+        return notify(`Last working day cannot be before the ${dateLabel(next.exitType).toLowerCase()}`);
+    }
     if ("lastWorkingDay" in p) {
       const joined = emps.find((e) => e.id === id)?.joinedOn;
       if (!p.lastWorkingDay) return notify("Last working day is required");
       if (p.lastWorkingDay >= "1900" && joined && p.lastWorkingDay < joined) return notify("Last working day cannot be before the joining date");
     }
     local(id, p);
+    if (p.phone && !validPhone(p.phone)) { // muzhu number varum varai save panna koodadhu
+      delete pending.current[id]?.data.phone;
+      return undefined;
+    }
     const item = pending.current[id] || { data: {} };
     clearTimeout(item.timer);
     Object.assign(item.data, p);

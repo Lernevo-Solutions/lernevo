@@ -310,7 +310,7 @@ export function TeamModal({ team, people: allPeople, teams, onSave, onDelete, on
   // brand-new members created right inside this popup
   const [added, setAdded] = useState([]);
   const [adding, setAdding] = useState(false);
-  const [nf, setNf] = useState({ name: "", role: "Associate", dept: "", country: "IN" });
+  const [nf, setNf] = useState({ name: "", role: "", dept: "", country: "IN" });
   const [addErr, setAddErr] = useState("");
   const nextId = useRef(0);
   const everyone = useMemo(() => [...added, ...people], [added, people]); // new ones on top
@@ -321,7 +321,7 @@ export function TeamModal({ team, people: allPeople, teams, onSave, onDelete, on
     if (!nm) return setAddErr("Enter the member's name.");
     if (everyone.some((e) => e.name.toLowerCase() === nm.toLowerCase())) return setAddErr("Someone with this name already exists.");
     nextId.current += 1;
-    const p = { id: `new-${nextId.current}`, name: nm, role: nf.role.trim() || "Associate", dept: nf.dept.trim() || "General", country: nf.country, team: null, isNew: true };
+    const p = { id: `new-${nextId.current}`, name: nm, role: nf.role.trim(), dept: nf.dept.trim() || "General", country: nf.country, team: null, isNew: true };
     setAdded((a) => [p, ...a]);
     setMembers((prev) => new Set(prev).add(p.id)); // auto-select
     setNf({ name: "", role: nf.role, dept: nf.dept, country: nf.country }); // keep role/dept/country for quick next entry
@@ -368,7 +368,7 @@ export function TeamModal({ team, people: allPeople, teams, onSave, onDelete, on
             <span>Team lead</span>
             <select value={lead} onChange={(e) => setLead(e.target.value)}>
               <option value="">Select a lead</option>
-              {everyone.map((e) => <option key={e.id} value={e.id}>{e.name} · {isManager(e) ? "Manager · " : ""}{e.role}{e.isNew ? " (new)" : ""}</option>)}
+              {everyone.map((e) => <option key={e.id} value={e.id}>{[e.name, isManager(e) && "Manager", e.role].filter(Boolean).join(" · ")}{e.isNew ? " (new)" : ""}</option>)}
             </select>
           </label>
         </div>
@@ -383,7 +383,7 @@ export function TeamModal({ team, people: allPeople, teams, onSave, onDelete, on
             <div className="sc-newm">
               <div className="sc-newm-grid">
                 <label><small>Name *</small><input value={nf.name} onChange={(e) => setNf({ ...nf, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addMember(); } }} placeholder="e.g. Karthik" maxLength={40} autoFocus /></label>
-                <label><small>Role</small><input value={nf.role} onChange={(e) => setNf({ ...nf, role: e.target.value })} placeholder="Associate" maxLength={30} /></label>
+                <label><small>Role</small><input value={nf.role} onChange={(e) => setNf({ ...nf, role: e.target.value })} placeholder="e.g. Associate" maxLength={30} /></label>
                 <label><small>Department</small><input list="sc-depts" value={nf.dept} onChange={(e) => setNf({ ...nf, dept: e.target.value })} placeholder="e.g. Sales" maxLength={30} /></label>
                 <label><small>Country</small>
                   <select value={nf.country} onChange={(e) => setNf({ ...nf, country: e.target.value })}>
@@ -407,7 +407,7 @@ export function TeamModal({ team, people: allPeople, teams, onSave, onDelete, on
                   <label className={on ? "is-on" : ""}>
                     <input type="checkbox" checked={on} disabled={String(e.id) === lead || (Boolean(team) && !hasPermission("scheduler.teams.members"))} onChange={() => toggle(e.id)} />
                     <Avatar emp={e} />
-                    <span className="sc-pn"><b>{e.name}</b><small>{e.role} · {e.dept}{e.org ? ` · ${e.org}` : ""}</small></span>
+                    <span className="sc-pn"><b>{e.name}</b><small>{[e.role, e.dept, e.org].filter(Boolean).join(" · ")}</small></span>
                     {e.isNew && <em className="sc-new">New</em>}
                     {!e.isNew && isManager(e) && <em className="sc-lead">Manager</em>}
                     {String(e.id) === lead && <em className="sc-lead">Lead</em>}
