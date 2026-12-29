@@ -3,6 +3,17 @@ import { CalendarDays, ChevronLeft, ChevronRight, Plus, Search, Users, Clock3, C
 import "./Leavepermission.css";
 import api from "../api";
 
+// Super Admin-ku mattum: endha organization data paakanum
+export function OrgPicker({ orgs = [], value, onChange }) {
+  if (!orgs.length) return null;
+  return <label style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 16px", fontWeight: 600 }}>
+    Organization
+    <select value={value} onChange={(e) => onChange(e.target.value)} style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #d8deea", minWidth: 220 }}>
+      {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+    </select>
+  </label>;
+}
+
 const pad = (n) => String(n).padStart(2, "0");
 const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const dayName = (v) => new Date(`${v}T00:00:00`).toLocaleDateString("en-US", { weekday: "short" });
@@ -182,16 +193,18 @@ function Permissions({ data, post, busy }) {
   </div>;
 }
 
-export default function LeavePermission() {
+export default function LeavePermission({ organizationId }) {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const notify = (m) => { setNotice(m); setTimeout(() => setNotice(""), 5000); };
-  useEffect(() => { api.get("leave-permission/").then((r) => setData(r.data)).catch((e) => notify(errorText(e))); }, []);
+  const [org, setOrg] = useState(organizationId || "");
+  const url = org ? `leave-permission/?org=${org}` : "leave-permission/";
+  useEffect(() => { api.get(url).then((r) => setData(r.data)).catch((e) => notify(errorText(e))); }, [url]);
   const post = async (action, fields, done) => {
     setBusy(true);
-    try { setData((await api.post("leave-permission/", { ...fields, action })).data); notify(done); return true; }
+    try { setData((await api.post(data?.orgs?.length ? `leave-permission/?org=${data.orgId}` : "leave-permission/", { ...fields, action })).data); notify(done); return true; }
     catch (e) { notify(errorText(e)); return false; }
     finally { setBusy(false); }
   };
@@ -201,10 +214,11 @@ export default function LeavePermission() {
   const current = tab || tabs[0];
   return <main className="lp-page">
     <header className="lp-page-heading"><div><h1>Leave and Permissions</h1><p>Manage holiday calendars and short-duration permissions.</p></div></header>
+    {!organizationId && <OrgPicker orgs={data.orgs} value={data.orgId} onChange={setOrg} />}
     <nav className="lp-tabs" role="tablist" aria-label="Leave and permissions">{tabs.map((t) => <button key={t} role="tab" aria-selected={current === t} onClick={() => setTab(t)}><span>{t === "Permissions" ? <Clock3 size={16} /> : <CalendarDays size={16} />}</span>{t}</button>)}</nav>
-    {current === "Holiday Sets" && <HolidaySets data={data} post={post} busy={busy} />}
-    {current === "Holiday Calendar" && <HolidayCalendar sets={data.sets} />}
-    {current === "Permissions" && <Permissions data={data} post={post} busy={busy} />}
+    {current === "Holiday Sets" && <HolidaySets key={data.orgId} data={data} post={post} busy={busy} />}
+    {current === "Holiday Calendar" && <HolidayCalendar key={data.orgId} sets={data.sets} />}
+    {current === "Permissions" && <Permissions key={data.orgId} data={data} post={post} busy={busy} />}
     {toast}
   </main>;
 }

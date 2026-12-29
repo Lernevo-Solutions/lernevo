@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./Jobportal.css";
 import api from "../api";
+import { OrgPicker } from "./Leavepermission";
 import { useHasPermission } from "./permissionSystem";
 
 /* =====================================================================
@@ -703,7 +704,10 @@ function Applicants({ job, applicants, canEdit, canExport, onStatus, onAdd, onEd
 /* =====================================================================
    MAIN PAGE  (Super Admin only)
    ===================================================================== */
-export default function JobPortal() {
+export default function JobPortal({ organizationId }) {
+  const [org, setOrg] = useState(organizationId || "");
+  const [orgList, setOrgList] = useState({ orgs: [], orgId: "" });
+  const orgQuery = { params: { org: org || undefined } };
   const [jobs, setJobs] = useState([]);
   const [applicants, setApplicants] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -731,11 +735,12 @@ export default function JobPortal() {
   const options = { ...DEFAULT_OPTIONS, ...opts, payFreq: (opts.payFreq || DEFAULT_OPTIONS.payFreq).filter((x) => x !== "Custom") };
   const apply = (data) => {
     setJobs(data.jobs); setApplicants(data.applicants); setDepartments(data.departments);
+    setOrgList({ orgs: data.orgs || [], orgId: data.orgId });
     setOpts(data.options); setUi({ ...defaultUi, ...data.ui });
   };
   const fail = (err) => notify(err.response?.data?.detail || (err.response ? `Error ${err.response.status}: ${err.config?.url}` : `Server reach aagala (${err.message})`));
-  const act = (action, data = {}) => api.post("jobportal/", { ...data, action }).then((r) => { apply(r.data); return true; }).catch((err) => { fail(err); return false; });
-  useEffect(() => { api.get("jobportal/").then((r) => apply(r.data)).catch(fail); }, []);
+  const act = (action, data = {}) => api.post("jobportal/", { ...data, action }, orgQuery).then((r) => { apply(r.data); return true; }).catch((err) => { fail(err); return false; });
+  useEffect(() => { api.get("jobportal/", orgQuery).then((r) => apply(r.data)).catch(fail); }, [org]);
   const setOption = (key, values) => act("options", { key, values });
 
   /* ---- stats ---- */
@@ -818,6 +823,7 @@ export default function JobPortal() {
 
   return (
     <div className="jp">
+      {!organizationId && <OrgPicker orgs={orgList.orgs} value={orgList.orgId} onChange={(id) => { setModal(null); setSub(null); setOpenId(null); setOrg(id); }} />}
       {/* ---------- Hero ---------- */}
       <section className="jp-hero">
         <div className="jp-hero__text">

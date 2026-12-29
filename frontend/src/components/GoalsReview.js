@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowUpRight, CalendarDays, Check, ChevronDown, CircleAlert, ClipboardCheck, Filter, Flag, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Target, Trash2, TrendingUp, Users, X } from "lucide-react";
 import "./GoalsReview.css";
 import api from "../api";
+import { OrgPicker } from "./Leavepermission";
 
 const targetStatuses = ["Completed", "On Track", "At Risk", "Not Started"];
 const statusColors = { Completed: "#08a66a", "On Track": "#1685f8", "At Risk": "#f28a26", "Not Started": "#94a3b8" };
@@ -20,7 +21,10 @@ const goalPeriod = (goal) => {
   return { month: date.toLocaleDateString("en-US", { month: "short", year: "numeric" }), quarter: `Q${Math.ceil((date.getMonth() + 1) / 3)} ${date.getFullYear()}` };
 };
 
-export default function GoalsReview() {
+export default function GoalsReview({ organizationId }) {
+  const [org, setOrg] = useState(organizationId || "");
+  const [orgList, setOrgList] = useState({ orgs: [], orgId: "" });
+  const orgQuery = { params: { org: org || undefined } };
   const [goals, setGoals] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [myName, setMyName] = useState("");
@@ -91,11 +95,12 @@ export default function GoalsReview() {
   }, []);
   const apply = (data) => {
     setGoals(data.goals); setEmployees(data.employees); setReviewQuestions(data.questions);
+    setOrgList({ orgs: data.orgs || [], orgId: data.orgId });
     setCycle(data.cycle); setMyName(data.myName); setSelectedEmployee((current) => current || data.me);
   };
   const fail = (err) => notify(err.response?.data?.detail || (err.response ? `Error ${err.response.status}: ${err.config?.url}` : `Server reach aagala (${err.message})`));
-  const act = (action, data = {}) => api.post("goals/", { ...data, action }).then((r) => { apply(r.data); return true; }).catch((err) => { fail(err); return false; });
-  useEffect(() => { api.get("goals/").then((r) => apply(r.data)).catch(fail); }, []);
+  const act = (action, data = {}) => api.post("goals/", { ...data, action }, orgQuery).then((r) => { apply(r.data); return true; }).catch((err) => { fail(err); return false; });
+  useEffect(() => { api.get("goals/", orgQuery).then((r) => apply(r.data)).catch(fail); }, [org]);
   useEffect(() => {
     if (!menuGoal) return undefined;
     const closeOutside = (event) => {
@@ -193,6 +198,7 @@ export default function GoalsReview() {
   const GoalTable = ({ rows = pageGoals }) => <div className="gr-table-wrap"><table className="gr-table"><thead><tr>{[["employee", "Employee"], ["department", "Department"], ["type", "Type"], ["title", "Goal"], ["progress", "Progress"], ["status", "Status"], ["dueDate", "Due Date"]].map(([key, label]) => <th key={key}><button className="gr-sort-button" onClick={() => { setSortDirection(sortBy === key && sortDirection === "asc" ? "desc" : "asc"); setSortBy(key); }}>{label}<span>{sortBy === key ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span></button></th>)}<th>Actions</th></tr></thead><tbody>{rows.map((goal) => { const person = employeeFor(goal.employeeId); return <tr key={goal.id}><td><span className="gr-person"><span className="gr-avatar">{person.name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span>{person.name}</span></td><td>{goal.department}</td><td>{goal.type}</td><td><button className="gr-goal-name" onClick={() => showGoal(goal)}>{goal.title}</button><small>{goal.description}</small></td><td>{editingGoalId === goal.id ? <div className="gr-progress-editing"><div className="gr-progress"><b>{progressDraft}%</b><span><i style={{ width: `${progressDraft}%` }} /></span></div><input aria-label={`Progress percentage for ${goal.title}`} type="number" min="0" max="100" step="1" value={progressDraft} onChange={(event) => setProgressDraft(Math.min(100, Math.max(0, Number(event.target.value) || 0)))} /><div className="gr-progress-edit-actions"><button type="button" className="gr-button primary" onClick={() => saveInlineProgress(goal)}>Save</button><button type="button" className="gr-button subtle" onClick={() => setEditingGoalId(null)}>Cancel</button></div></div> : <div className="gr-progress-cell"><div className="gr-progress"><b>{goal.progress}%</b><span><i style={{ width: `${goal.progress}%` }} /></span></div></div>}</td><td><Status value={computedStatus(goal)} /></td><td>{formatDate(goal.dueDate)}</td><td className="gr-action-cell"><button type="button" className="gr-icon-btn gr-action-trigger" aria-label={`Actions for ${goal.title}`} aria-expanded={menuGoal === goal.id} onClick={(event) => openActionMenu(event, goal.id)}><MoreHorizontal size={17} /></button></td></tr>; })}{rows.length === 0 && <tr><td colSpan="8" className="gr-empty">No goals match these filters.</td></tr>}</tbody></table></div>;
 
   return <div className="goals-review-page">
+    {!organizationId && <OrgPicker orgs={orgList.orgs} value={orgList.orgId} onChange={(id) => { setModal(null); setSelectedEmployee(""); setOrg(id); }} />}
     <header className="gr-page-head"><div><div className="gr-eyebrow">PEOPLE &amp; PERFORMANCE</div><h1>Goals Review</h1><p>Set, track and review employee goals to align individual growth with company objectives.</p></div><div className="gr-head-controls"><label className="gr-review-period">Review Period<select value={reviewPeriod} onChange={(event) => { const selectedPeriod = event.target.value; setReviewPeriod(selectedPeriod); if (selectedPeriod === "None" && tab === "Period View") setTab("Overview"); }}><option>None</option><option>All Periods</option><option>Monthly</option><option>Quarterly</option><optgroup label="Months">{availablePeriods.months.map((period) => <option value={period.value} key={period.value}>{period.label}</option>)}</optgroup><optgroup label="Quarters">{availablePeriods.quarters.map((period) => <option value={period.value} key={period.value}>{period.label}</option>)}</optgroup></select></label><label className="gr-select"><Users size={15} /><select value={department} onChange={(event) => { setDepartment(event.target.value); setPage(1); }}><option>All Departments</option>{[...new Set(employees.map((person) => person.department))].map((name) => <option key={name}>{name}</option>)}</select><ChevronDown size={14} /></label><button className="gr-button primary" onClick={() => openCreate()}><Plus size={17} /> Set Goals</button></div></header>
     <nav className="gr-tabs" aria-label="Goals review sections">{["Overview", "Team Goals", "My Goals", "Reviews", ...(reviewPeriod !== "None" ? ["Period View"] : [])].map((name) => <button key={name} className={tab === name ? "active" : ""} onClick={() => setTab(name)}>{name === "Period View" ? periodTabLabel : name}{name === "Reviews" && <span className="gr-tab-count">6</span>}</button>)}</nav>
     {tab === "Overview" && <>

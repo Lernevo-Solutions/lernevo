@@ -5,6 +5,7 @@ import * as XLSX from "xlsx";
 import PayslipTypes, { evaluate } from "./PayslipTypes";
 import "./Payslip.css";
 import api from "../api";
+import { OrgPicker } from "./Leavepermission";
 
 const pad = (n) => String(n).padStart(2, "0");
 const monthLabel = (value) => new Date(`${value}-01T00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
@@ -16,9 +17,9 @@ const MAILS = {
   "Salary statement": { subject: "Monthly salary statement | {{pay_period}}", message: "Dear {{employee_name}},\n\nYour salary statement for {{pay_period}} is attached. Net pay: {{net_pay}}.\n\nRegards,\n{{company_name}} HR Team" },
 };
 
-async function downloadSlip(slip, onError) {
+async function downloadSlip(slip, onError, org) {
   try {
-    const { data } = await api.get("payslip/", { params: { pdf: slip.slipId }, responseType: "blob" });
+    const { data } = await api.get("payslip/", { params: { pdf: slip.slipId, org: org || undefined }, responseType: "blob" });
     const url = URL.createObjectURL(data);
     const a = document.createElement("a");
     a.href = url; a.download = `${slip.number}.pdf`; a.click();
@@ -26,7 +27,8 @@ async function downloadSlip(slip, onError) {
   } catch { onError("Could not download the payslip."); }
 }
 
-export default function Payslip() {
+export default function Payslip({ organizationId }) {
+  const [org, setOrg] = useState(organizationId || "");
   const [data, setData] = useState(null);
   const [month, setMonth] = useState(months[0]);
   const [dialog, setDialog] = useState(null);
@@ -36,14 +38,14 @@ export default function Payslip() {
   const [open, setOpen] = useState(null);
 
   const notify = (m) => { setNotice(m); setTimeout(() => setNotice(""), 5000); };
-  const load = useCallback(() => api.get("payslip/", { params: { month } }).then((r) => setData(r.data.state)).catch((e) => notify(errorText(e))), [month]);
+  const load = useCallback(() => api.get("payslip/", { params: { month, org: org || undefined } }).then((r) => setData(r.data.state)).catch((e) => notify(errorText(e))), [month, org]);
   useEffect(() => { load(); }, [load]);
 
   // returns the response on success, null on failure
   const post = async (action, fields, done) => {
     setBusy(true);
     try {
-      const r = (await api.post("payslip/", { action, month, ...fields })).data;
+      const r = (await api.post("payslip/", { action, month, ...fields }, { params: { org: org || undefined } })).data;
       setData(r.state); if (done) notify(done);
       return r;
     } catch (e) { notify(errorText(e)); return null; }
@@ -54,7 +56,7 @@ export default function Payslip() {
   if (!data) return <div className="pay-admin-layout"><main className="pay-admin-main"><p>Loading payslips…</p></main>{toast}</div>;
 
   const mySlips = <div className="pay-team-table-wrap"><table className="pay-team-table"><thead><tr><th>Pay period</th><th>Payslip no.</th><th>Net pay</th><th /></tr></thead><tbody>
-      {data.mySlips.map((s) => <tr key={s.slipId}><td>{monthLabel(s.month)}</td><td>{s.number}</td><td><strong>{money(s.net)}</strong></td><td><button className="pay-btn pay-btn-quiet" onClick={() => downloadSlip(s, notify)}><Download size={15} />PDF</button></td></tr>)}
+      {data.mySlips.map((s) => <tr key={s.slipId}><td>{monthLabel(s.month)}</td><td>{s.number}</td><td><strong>{money(s.net)}</strong></td><td><button className="pay-btn pay-btn-quiet" onClick={() => downloadSlip(s, notify, org)}><Download size={15} />PDF</button></td></tr>)}
       {!data.mySlips.length && <tr><td colSpan="4" className="pay-team-empty">No payslips generated yet.</td></tr>}
     </tbody></table></div>;
 
@@ -87,6 +89,7 @@ export default function Payslip() {
   };
 
   return <div className="pay-admin-layout"><main className="pay-admin-main">
+    {!organizationId && <OrgPicker orgs={data.orgs} value={data.orgId} onChange={(id) => { setDialog(null); setOpen(null); setOrg(id); }} />}
     <header className="pay-admin-heading"><div><p>Review, generate and send employee payslips.</p></div>{!showTypes && <div className="pay-header-actions">
       {can.manage && <button className="pay-btn pay-types-entry" onClick={() => setShowTypes(true)}><Layers size={16} />Payslip Types</button>}
       {can.manage && <button className="pay-btn pay-btn-quiet" onClick={() => setDialog({ type: "team" })}><Plus size={16} />Add Team</button>}
@@ -126,7 +129,7 @@ export default function Payslip() {
                   <td><span className="pay-team-person"><strong>{e.name}</strong><button aria-label={`Open ${e.name} payslip`} onClick={() => setDialog({ type: "slip", userId: e.userId })}><Plus size={14} /></button></span></td>
                   <td>{e.type || "Not Assigned"}<small>{e.typeSource}</small></td><td>{e.department || "—"}</td><td><strong>{money(e.net)}</strong></td><td>{e.approval}</td>
                   <td><span className={`pay-status ${e.status === "Generated" ? "is-generated" : "is-pending"}`}>{e.status}</span></td><td>{e.emailStatus}</td>
-                  <td><span className="pay-row-actions">{can.manage && <button className="pay-row-action" aria-label={`Edit ${e.name}`} onClick={() => setDialog({ type: "employee", userId: e.userId })}><Pencil size={13} /></button>}{e.status === "Generated" && <button className="pay-row-action" aria-label={`Download ${e.name} payslip`} onClick={() => downloadSlip(e, notify)}><Download size={13} /></button>}</span></td>
+                  <td><span className="pay-row-actions">{can.manage && <button className="pay-row-action" aria-label={`Edit ${e.name}`} onClick={() => setDialog({ type: "employee", userId: e.userId })}><Pencil size={13} /></button>}{e.status === "Generated" && <button className="pay-row-action" aria-label={`Download ${e.name} payslip`} onClick={() => downloadSlip(e, notify, org)}><Download size={13} /></button>}</span></td>
                 </tr>)}
                 {!team.members.length && <tr><td colSpan="8" className="pay-team-empty">No employees. Use an employee’s edit button to move them here.</td></tr>}
               </tbody></table></div>
@@ -139,7 +142,7 @@ export default function Payslip() {
   </main>
 
     {dialog?.type === "slip" && person && <Modal wide title={`${person.name} · ${monthLabel(month)}`} close={() => setDialog(null)}>
-      <SlipEditor can={can} key={`${person.userId}-${month}-${person.updatedAt}-${person.typeId}-${person.status}`} person={person} company={data.company} busy={busy} post={post} notify={notify} onEmail={() => openEmail([person])} />
+     <SlipEditor can={can} key={`${person.userId}-${month}-${person.updatedAt}-${person.typeId}-${person.status}`} person={person} company={data.company} org={org} busy={busy} post={post} notify={notify} onEmail={() => openEmail([person])} />
     </Modal>}
     {dialog?.type === "team" && <Modal title={dialog.team ? "Edit Team" : "Add Team"} close={() => setDialog(null)}>
       <SimpleForm busy={busy} onSubmit={async (v) => (await post("save_team", { id: dialog.team?.id, ...v }, "Team saved.")) && setDialog(null)} initial={{ name: dialog.team?.name || "", typeId: dialog.team?.typeId || "" }} fields={[["name", "Team name"], ["typeId", "Payslip type", [["", "Not Assigned"], ...templates.map((t) => [t.id, t.title])]]]} />
@@ -176,7 +179,7 @@ function SimpleForm({ initial, fields, onSubmit, busy }) {
   </form>;
 }
 
-function SlipEditor({ can, person, company, busy, post, notify, onEmail }) {
+function SlipEditor({ can, person, company, org, busy, post, notify, onEmail }) {
   const [earnings, setEarnings] = useState(person.earnings);
   const [deductions, setDeductions] = useState(person.deductions);
   const [dirty, setDirty] = useState(false);
@@ -218,7 +221,7 @@ function SlipEditor({ can, person, company, busy, post, notify, onEmail }) {
     {person.slipId && <p className="pay-detail-note">Updated: {when(person.updatedAt)} · Approved: {when(person.approvedAt)}</p>}
     <footer className="pay-employee-modal-footer">
       {locked ? <>{can.edit ? <button className="pay-btn pay-btn-quiet" disabled={busy} onClick={() => window.confirm("Reopen this payslip? It must be approved and generated again.") && post("reopen", { userIds }, "Payslip reopened.")}>Reopen</button> : <span />}
-        <div><button className="pay-btn pay-btn-quiet" onClick={() => downloadSlip(person, notify)}><Download size={15} />Download PDF</button>{can.email && <button className="pay-btn pay-btn-primary" onClick={onEmail}><Mail size={15} />Send Email</button>}</div></>
+        <div><button className="pay-btn pay-btn-quiet" onClick={() => downloadSlip(person, notify, org)}><Download size={15} />Download PDF</button>{can.email && <button className="pay-btn pay-btn-primary" onClick={onEmail}><Mail size={15} />Send Email</button>}</div></>
         : <>{can.edit ? <button className="pay-btn pay-btn-quiet" disabled={busy || !dirty} onClick={() => post("save_slip", { userIds, earnings, deductions }, "Salary saved.")}>Save</button> : <span />}
           <div>{can.approve && <button className="pay-btn pay-btn-quiet" disabled={busy || dirty || !person.typeId || person.approval === "Approved"} onClick={() => post("approve", { userIds }, "Approved.")}>Approve</button>}
             {can.generate && <button className="pay-btn pay-btn-primary" disabled={busy || dirty || person.approval !== "Approved"} onClick={() => post("generate", { userIds }, "Payslip generated.")}>Generate Payslip</button>}</div></>}

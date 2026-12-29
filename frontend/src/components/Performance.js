@@ -4,6 +4,7 @@ import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, PointElement,
 import { MoreHorizontal, Plus, Pencil, Trash2, Eye, EyeOff, ChevronUp, ChevronDown, RotateCcw, Star } from "lucide-react";
 import "./Performance.css";
 import api from "../api";
+import { OrgPicker } from "./Leavepermission";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, PointElement, LineElement, ArcElement, Tooltip, Legend);
 ChartJS.defaults.font.family = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -37,7 +38,10 @@ function Pill({ children, kind }) { return <span className={`pr-pill pr-${(kind 
 function Score({ value }) { return value == null ? <span className="pr-muted">No rating</span> : <span className="pr-score"><b>★</b> {Number(value).toFixed(1)}</span>; }
 function Modal({ title, close, children, size = "", back }) { return <div className="pr-backdrop" onMouseDown={e => e.target === e.currentTarget && close()}><section className={`pr-modal ${size}`} role="dialog" aria-modal="true" aria-label={title}><header><button type="button" className="pr-back-arrow" aria-label="Back" onClick={back || close}>←</button><h2>{title}</h2><button aria-label="Close" onClick={close}>×</button></header>{children}</section></div>; }
 function ReportChart({ config, data, options }) { const Chart = config.chartType === "line" ? Line : config.chartType === "doughnut" ? Doughnut : Bar; return <Chart data={data} options={options}/>; }
-export default function Performance() {
+export default function Performance({ organizationId }) {
+  const [org, setOrg] = useState(organizationId || "");
+  const [orgList, setOrgList] = useState({ orgs: [], orgId: "" });
+  const orgQuery = { params: { org: org || undefined } };
   const [criteriaList, setCriteriaList] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [scaleLabels, setScaleLabels] = useState(defaultScale);
@@ -72,8 +76,8 @@ export default function Performance() {
     setReviewPeriods([...new Set([...data.reviews.map(r => r.period).filter(Boolean), ...periods])]); setMyName(data.myName);
   };
   const fail = err => notify(err.response?.data?.detail || (err.response ? `Error ${err.response.status}: ${err.config?.url}` : `Server reach aagala (${err.message})`));
-  const load = () => api.get("performance/").then(r => apply(r.data.state)).catch(fail);
-  useEffect(() => { load(); }, []);
+  const load = () => api.get("performance/", orgQuery).then(r => { setOrgList({ orgs: r.data.orgs || [], orgId: r.data.orgId }); apply(r.data.state); }).catch(fail);
+  useEffect(() => { load(); }, [org]);
   const persist = (storageKey, next, setter) => {
     setter(next);
     const key = storageKey.replace("lernevo-performance-", "").replace("config-", "");
@@ -89,7 +93,7 @@ export default function Performance() {
     queue.current = queue.current.then(async () => {
       try {
         // swap temporary ids (C-123, R-123) for the real ones saved earlier
-        const data = (await api.post("performance/", JSON.parse(JSON.stringify(body, (k, v) => (typeof v === "string" && idMap.current[v]) || v)))).data;
+        const data = (await api.post("performance/", JSON.parse(JSON.stringify(body, (k, v) => (typeof v === "string" && idMap.current[v]) || v)), orgQuery)).data;
         Object.assign(idMap.current, data.ids);
         waiting.current -= 1;
         if (!waiting.current) apply(data.state);
@@ -217,6 +221,7 @@ export default function Performance() {
   const reportById = id => reportsConfig.find(r => r.id === id) || reportDefaults.find(r => r.id === id);
 
   return <main className="sa pr-page">
+    {!organizationId && <OrgPicker orgs={orgList.orgs} value={orgList.orgId} onChange={(id) => { setModal(null); setForm(null); setOrg(id); }} />}
     <header className="pr-top"><div><h1>Performance Review</h1><p>Track team and employee performance, provide feedback and help them grow.</p><div className="pr-chips"><span className="pr-chip"><b>Period</b>{period}</span><span className="pr-chip"><b>Teams</b>{teams.filter(t => t.enabled).length}</span><span className="pr-chip"><b>Cycles</b>{cycles.filter(c => c.status !== "Archived").length}</span></div></div><div className="pr-header-actions"><button className="pr-primary" onClick={() => setCycleDraft({})}><Plus size={16}/> Create Review Cycle</button></div></header>
     <div className="pr-kpis pr-main-kpis">{kpisConfig.filter(k => k.visible).map(k => <article key={k.id}><i className="pr-kic">{k.id === "employees" ? "👥" : k.id === "completed" ? "✔" : k.id === "pending" ? "⏳" : "★"}</i><small>{k.label}</small><b>{k.id === "employees" ? employees.length : k.id === "completed" ? pageStats.completed : k.id === "pending" ? pageStats.pending : pageStats.average == null ? "—" : <>{pageStats.average.toFixed(1)} <small>/ 5</small></>}</b><span>{k.id === "employees" ? `Across ${teams.filter(t => t.enabled).length} teams` : k.id === "average" ? "Completed reviews" : "In selected review period"}</span></article>)}</div>
     <div className="pr-tools"><div className="pr-search">⌕ <input aria-label="Search teams or employees" placeholder="Search teams or employees..." value={search} onChange={e => setSearch(e.target.value)} /></div><label>Review Period<select value={period} onChange={e => { const selectedPeriod = e.target.value; setPeriod(selectedPeriod); if (selectedPeriod === "None" && tab === "Period View") setTab("Team View"); }}><option>None</option><option>All Periods</option>{orderedReviewPeriods.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={status} onChange={e => setStatus(e.target.value)}><option>All</option>{["Completed", "Pending", "Draft"].map(s => <option key={s}>{s}</option>)}</select></label></div>

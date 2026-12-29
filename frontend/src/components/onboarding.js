@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Activity, ArrowDown, ArrowRight, Bell, CalendarDays, Check, CheckCircle2, ChevronDown, Clock3, Eye, FileText, Laptop, Mail, Pencil, Plus, Search, ShieldCheck, Trash2, UploadCloud, UserPlus, Users, X } from "lucide-react";
 import "./onboarding.css";
 import api from "../api";
+import { OrgPicker } from "./Leavepermission";
 import { usePermissionSystem } from "./permissionSystem";
 
 // same mapping as Onboarding.py
@@ -42,7 +43,10 @@ const workingDayFrom = (joining, offset) => {
 const dayLabel = n => n === 0 ? "Joining day" : `Working day +${n}`;
 const statusClass = s => (s || "pending").toLowerCase().replaceAll(" ", "-");
 
-export default function Onboarding({ onAssignOrientation, onSendMessage }) {
+export default function Onboarding({ onAssignOrientation, onSendMessage, organizationId }) {
+  const [org, setOrg] = useState(organizationId || "");
+  const [orgList, setOrgList] = useState({ orgs: [], orgId: "" });
+  const orgParams = { org: org || undefined };
   const [employees, setEmployees] = useState([]);
   const [tab, setTab] = useState("Dashboard"), [search, setSearch] = useState(""), [dept, setDept] = useState("All departments"), [filterStatus, setFilterStatus] = useState("All statuses");
   const [expandedDocs, setExpandedDocs] = useState({}), [docEmployeeFilter, setDocEmployeeFilter] = useState("All employees"), [docSubmissionFilter, setDocSubmissionFilter] = useState("All submissions"), [docDateFilter, setDocDateFilter] = useState("");
@@ -68,6 +72,7 @@ export default function Onboarding({ onAssignOrientation, onSendMessage }) {
     return !ACTION_KEYS[action] || can(ACTION_KEYS[action]);
   };
   const apply = data => {
+    setOrgList({ orgs: data.orgs || [], orgId: data.orgId });
     setEmployees(data.employees); setDocumentTypes(data.documentTypes); setSetupStatuses(data.setupStatuses);
     setOrientations(data.orientations); setActivities(data.activities);
     setSelected(cur => cur && (data.employees.find(e => e.id === cur.id) || null));
@@ -78,10 +83,10 @@ export default function Onboarding({ onAssignOrientation, onSendMessage }) {
     try {
       let body = { action, ...data };
       if (data.file) { body = new FormData(); Object.entries({ action, ...data }).forEach(([k, v]) => body.append(k, v)); config = { headers: { "Content-Type": "multipart/form-data" } }; }
-      apply((await api.post("onboarding/", body, config)).data); return true;
+      apply((await api.post("onboarding/", body, { ...config, params: orgParams })).data); return true;
     } catch (err) { fail(err); return false; }
   };
-  useEffect(() => { api.get("onboarding/").then(r => apply(r.data)).catch(fail); }, []);
+  useEffect(() => { api.get("onboarding/", { params: orgParams }).then(r => apply(r.data)).catch(fail); }, [org]);
   const visible = useMemo(() => employees.filter(e => (e.name + e.position + e.department).toLowerCase().includes(search.toLowerCase()) && (dept === "All departments" || e.department === dept) && (filterStatus === "All statuses" || e.status === filterStatus)), [employees, search, dept, filterStatus]);
   const currentMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
   const summary = { total: employees.length, progress: employees.filter(e => e.progress < 100 && e.status !== "Joined").length, ready: employees.filter(e => e.progress >= 100).length, joined: employees.filter(e => e.status === "Joined" && e.joining.slice(0, 7) === currentMonth).length };
@@ -241,6 +246,7 @@ export default function Onboarding({ onAssignOrientation, onSendMessage }) {
   const renderRows = rows => <div className="ob-table-wrap"><table className="ob-table"><thead><tr><th>Employee</th><th>Position</th><th>Department</th><th>Joining date</th><th>Progress</th><th>Current stage</th><th>Status</th><th /></tr></thead><tbody>{rows.map(e => <tr key={e.id}><td><button className="ob-person" onClick={() => openProfile(e)}><span className="ob-avatar">{e.name.split(" ").map(x => x[0]).join("")}</span><span><b>{e.name}</b><small>{e.email}</small></span></button></td><td>{e.position}</td><td>{e.department}</td><td>{new Date(`${e.joining}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</td><td><div className="ob-progress"><i><em style={{ width: `${e.progress}%` }} /></i><b>{e.progress}%</b></div></td><td>{e.stage}</td><td><span className={`ob-badge ${statusClass(e.status)}`}>{e.status}</span></td><td><button className="ob-link" onClick={() => openProfile(e)}>View</button></td></tr>)}</tbody></table>{!rows.length && <div className="ob-empty">No hires match these filters.</div>}</div>;
   const sectionHead = (title, description, action) => <div className="ob-section-head"><div><h2>{title}</h2><p>{description}</p></div>{action}</div>;
   return <div className="ob-page">
+    {!organizationId && <OrgPicker orgs={orgList.orgs} value={orgList.orgId} onChange={(id) => { setSelected(null); setModal(false); setAssignOpen(false); setQuick(null); setOrg(id); }} />}
     {notice && <div className="ob-toast"><CheckCircle2 size={17} />{notice}</div>}
     <header className="ob-page-head"><div><span className="ob-eyebrow">HR OPERATIONS</span><h1>Employee Onboarding</h1><p>Manage new hires, collect documents, track tasks and ensure a smooth joining experience.</p></div>{can("create") && <button className="ob-primary" onClick={() => setModal(true)}><Plus size={17} /> Add New Hire</button>}</header>
     <div className="ob-stats">{[[Users,"Total New Hires",summary.total,"In the onboarding process","blue"],[Clock3,"In Progress",summary.progress,"Employees with open steps","orange"],[ShieldCheck,"Ready to Join",summary.ready,"All pre-joining steps done","purple"],[CalendarDays,"Joined This Month",summary.joined,"New team members","green"]].map(([Icon,title,value,sub,tone])=><article className="ob-stat" key={title}><span className={`ob-stat-icon ${tone}`}><Icon size={20}/></span><div><small>{title}</small><b>{value}</b><em>{sub}</em></div></article>)}</div>

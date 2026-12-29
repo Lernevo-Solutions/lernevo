@@ -254,7 +254,7 @@
 
 /* Toast */
 .ob .ob-toast {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: 28px; z-index: 1100;
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 28px; top: auto; height: auto; min-height: 0; width: max-content; max-width: 90vw; z-index: 1100;
   display: flex; align-items: center; gap: 10px;
   background: var(--ink); color: #fff; padding: 13px 22px; border-radius: 12px; font-weight: 600; font-size: 14px;
   box-shadow: 0 14px 34px rgba(15,31,61,.35);
@@ -362,3 +362,4 @@
   .ob { padding: 18px 14px 90px; }
   .ob .ob-kpis { grid-template-columns: 1fr; }
 }
+.ob .ob-field input[readonly] { background: #f1f4f9; color: #5b6785; }

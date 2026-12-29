@@ -9,7 +9,9 @@ import { usePermissionSystem } from "./permissionSystem";
 
 async function call(url, method = "get", data) {
   try {
-    return (await http({ url, method, data })).data;
+    // organization opened from the Organizations page: sent with every read and save
+    const organization = sessionStorage.getItem("lv-active-org");
+    return (await http({ url, method, data, params: organization ? { organization } : undefined })).data;
   } catch (e) {
     throw new Error(e.response?.data?.detail || e.message);
   }
@@ -993,7 +995,7 @@ export default function Timesheet({ onAddTimesheet, tab: tabProp }) {
 
         <div className="ts-bar">
           <div className="ts-bar-l">
-            <button type="button" className="ts-btn ts-mine" onClick={() => setShowMine(true)}>👤 My Timesheet</button>
+            {emps.some((e) => e.id === data.me) && <button type="button" className="ts-btn ts-mine" onClick={() => setShowMine(true)}>👤 My Timesheet</button>}
             {viewTabs}
             {view === "month" && (
               <div className="ts-tabs ts-tabs--sm" role="tablist" aria-label="Monthly layout">

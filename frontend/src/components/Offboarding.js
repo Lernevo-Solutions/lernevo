@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./Offboarding.css";
 import api from "../api";
+import { OrgPicker } from "./Leavepermission";
 import { useHasPermission } from "./permissionSystem";
 
 /* ---------- Constants (keys must match offboarding.py) ---------- */
@@ -68,50 +69,114 @@ function Modal({ title, subtitle, onClose, size = "md", children }) {
 }
 
 /* ---------- Add / Edit form ---------- */
-function EmployeeForm({ initial, onSave, onClose }) {
+const dateLabel = (type) => (type === "Resignation" ? "Resignation date" : type === "Termination" ? "Termination date" : "");
+
+function EmployeeForm({ initial, orgId, taken, onSave, onClose }) {
+  const isNew = !initial.id;
   const [f, setF] = useState(initial);
+  const [people, setPeople] = useState(null); // null = loading
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState(null);
+  const [error, setError] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const submit = (e) => { e.preventDefault(); onSave({ ...f, fnfAmount: Number(f.fnfAmount) }); };
-  const text = (k, label, props = {}) => (
-    <label className="ob-field">{label}<input required value={f[k]} onChange={set(k)} {...props} /></label>
-  );
+
+  useEffect(() => {
+    if (!isNew) return;
+    const firstOrg = () => api.get("organizations/", { params: { status: "Active", page_size: 100 } }).then((r) => r.data.results[0]?.id);
+    Promise.resolve(orgId || firstOrg())
+      .then((id) => api.get(`organizations/${id}/employees/`))
+      .then((r) => setPeople(r.data.results))
+      .catch((err) => { setPeople([]); setError(err.response?.data?.detail || "Could not load employees."); });
+  }, [isNew, orgId]);
+
+  const options = (people || []).filter((p) => !taken.includes(p.user_code));
+  const optionText = (p) => `${p.name} (${p.user_code})`;
+  const pick = (e) => {
+    const value = e.target.value;
+    const p = options.find((x) => optionText(x) === value) || null;
+    e.target.setCustomValidity(p ? "" : "Select an employee from the list");
+    setSearch(value);
+    setPicked(p);
+    // employee details come only from the selected record
+    setF({
+      ...f,
+      name: p?.name || "", empId: p?.user_code || "", email: p?.email || "", phone: p?.phone || "",
+      designation: p?.designation || "", department: DEPARTMENTS.includes(p?.department) ? p.department : "",
+      manager: p?.manager || "", joinedOn: p?.joined_on || "",
+    });
+  };
+
+  // read-only when the value came from the record; open only if the record does not have it
+  const auto = (k, label, source, props = {}) => {
+    const locked = !isNew || !picked || Boolean(source && f[k]);
+    return (
+      <label className="ob-field">{label}
+        <input required value={f[k] || ""} onChange={set(k)} {...props} readOnly={locked} />
+      </label>
+    );
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (isNew && !picked) return;
+    onSave({ ...f, reason: f.reason.trim(), resignedOn: dateLabel(f.exitType) ? f.resignedOn : "", fnfAmount: Number(f.fnfAmount) });
+  };
+
   return (
-    <Modal title={initial.id ? "Edit exit details" : "Initiate offboarding"} subtitle="Employee details and exit schedule" onClose={onClose} size="lg">
+    <Modal title={isNew ? "Initiate offboarding" : "Edit exit details"} subtitle="Employee details and exit schedule" onClose={onClose} size="lg">
       <form className="ob-form" onSubmit={submit}>
         <p className="ob-form__group">Employee</p>
-        {text("name", "Full name")}
-        {text("empId", "Employee ID", { placeholder: "EMP-0000" })}
-        {text("email", "Email", { type: "email" })}
-        {text("phone", "Phone")}
-        {text("designation", "Designation")}
-        <label className="ob-field">Department
-          <select value={f.department} onChange={set("department")}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</select>
-        </label>
-        {text("manager", "Reporting manager")}
-        {text("joinedOn", "Joining date", { type: "date" })}
+        {isNew && (
+          <label className="ob-field ob-full">Employee
+            <input required type="search" list="ob-people" value={search} onChange={pick} autoComplete="off"
+              placeholder={people === null ? "Loading employees…" : "Type a name or employee ID"} />
+            <datalist id="ob-people">{options.map((p) => <option key={p.id} value={optionText(p)} />)}</datalist>
+            {error && <small role="alert">{error}</small>}
+          </label>
+        )}
+        {auto("name", "Full name", picked?.name)}
+        {auto("empId", "Employee ID", picked?.user_code)}
+        {auto("email", "Email", picked?.email, { type: "email" })}
+        {auto("phone", "Phone", picked?.phone)}
+        {auto("designation", "Designation", picked?.designation)}
+        {isNew && picked && !DEPARTMENTS.includes(picked.department) ? (
+          <label className="ob-field">Department
+            <select required value={f.department} onChange={set("department")}>
+              <option value="">Select department</option>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}
+            </select>
+          </label>
+        ) : (
+          <label className="ob-field">Department<input readOnly value={picked || !isNew ? f.department : ""} /></label>
+        )}
+        {auto("manager", "Reporting manager", picked?.manager)}
+        {auto("joinedOn", "Joining date", picked?.joined_on, { type: "date" })}
 
         <p className="ob-form__group">Exit details</p>
         <label className="ob-field">Exit type
           <select value={f.exitType} onChange={set("exitType")}>{EXIT_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
         </label>
-        {text("reason", "Reason for leaving")}
-        {text("resignedOn", "Resignation date", { type: "date" })}
-        {text("lastWorkingDay", "Last working day", { type: "date" })}
-        <label className="ob-field">Full and final amount (₹)
-          <input type="number" min="0" value={f.fnfAmount} onChange={set("fnfAmount")} />
+        {dateLabel(f.exitType) && (
+          <label className="ob-field">{dateLabel(f.exitType)}
+            <input required type="date" value={f.resignedOn || ""} onChange={set("resignedOn")} />
+          </label>
+        )}
+        <label className="ob-field">Last working day
+          <input required type="date" min={f.joinedOn || undefined} value={f.lastWorkingDay || ""} onChange={set("lastWorkingDay")} />
         </label>
-        <label className="ob-field">F&amp;F status
-          <select value={f.fnfStatus} onChange={set("fnfStatus")}>{FNF.map((s) => <option key={s}>{s}</option>)}</select>
+        <label className="ob-field ob-full">Reason for leaving
+          <textarea required rows="3" maxLength={255} value={f.reason} onChange={(e) => { e.target.setCustomValidity(e.target.value.trim() ? "" : "Enter the reason"); set("reason")(e); }} />
         </label>
 
         <div className="ob-actions ob-full">
           <button type="button" className="ob-btn ob-btn--ghost" onClick={onClose}>Cancel</button>
-          <button type="submit" className="ob-btn ob-btn--primary">{initial.id ? "Save changes" : "Start offboarding"}</button>
+          <button type="submit" className="ob-btn ob-btn--primary">{isNew ? "Start offboarding" : "Save changes"}</button>
         </div>
       </form>
     </Modal>
   );
 }
+
+const EMPLOYEE_KEYS = ["name", "empId", "designation", "manager", "joinedOn", "phone", "email"];
 
 /* ---------- Inline details panel (opens under the row) ---------- */
 function Details({ emp, patch, onRelieve, onClose }) {
@@ -120,14 +185,14 @@ function Details({ emp, patch, onRelieve, onClose }) {
   const toggle = (key) => patch({ checklist: { ...emp.checklist, [key]: !emp.checklist[key] } });
 
   const steps = [
-    { label: "Resigned", note: fmt(emp.resignedOn), on: true },
+    { label: "Exit started", note: emp.exitType, on: true },
     { label: "Clearance", note: `${done} of ${CHECKLIST.length} done`, on: done > 0 || locked },
     { label: "Last day", note: fmt(emp.lastWorkingDay), on: locked },
     { label: "Relieved", note: locked ? fmt(emp.relievedOn) : "Pending", on: locked },
   ];
   const F = (k, label, props = {}) => (
     <label key={k} className="ob-field">{label}
-      <input value={emp[k] ?? ""} onChange={(e) => patch({ [k]: e.target.value })} {...props} />
+      <input value={emp[k] ?? ""} readOnly={EMPLOYEE_KEYS.includes(k) && Boolean(emp[k])} onChange={(e) => patch({ [k]: e.target.value })} {...props} />
     </label>
   );
   const S = (k, label, options) => (
@@ -198,7 +263,7 @@ function Details({ emp, patch, onRelieve, onClose }) {
               {F("name", "Full name")}
               {F("empId", "Employee ID")}
               {F("designation", "Designation")}
-              {S("department", "Department", DEPARTMENTS)}
+              <label className="ob-field">Department<input readOnly value={emp.department} /></label>
               {F("manager", "Reporting manager")}
               {F("joinedOn", "Joined on", { type: "date" })}
               {F("phone", "Phone", { type: "tel" })}
@@ -213,8 +278,8 @@ function Details({ emp, patch, onRelieve, onClose }) {
               {F("reason", "Reason for leaving")}
             </div>
             <div className="ob-editgrid ob-editgrid--dates">
-              {F("resignedOn", "Resignation date", { type: "date" })}
-              {F("lastWorkingDay", "Last working day", { type: "date" })}
+              {dateLabel(emp.exitType) && F("resignedOn", dateLabel(emp.exitType), { type: "date" })}
+              {F("lastWorkingDay", "Last working day", { type: "date", required: true, min: emp.joinedOn || undefined })}
               {locked && F("relievedOn", "Relieved on", { type: "date" })}
             </div>
           </section>
@@ -246,7 +311,14 @@ function Details({ emp, patch, onRelieve, onClose }) {
 }
 
 /* ---------- Main page ---------- */
-export default function Offboarding() {
+export default function Offboarding({ organizationId }) {
+  const [org, setOrg] = useState(organizationId || "");
+  const [orgs, setOrgs] = useState([]);
+  const orgParams = { params: { org: org || undefined } };
+  useEffect(() => {
+    // Super Admin-ku mattum onnuku mela organization varum
+    if (!organizationId) api.get("organizations/", { params: { status: "Active", page_size: 100 } }).then((r) => setOrgs(r.data.results.length > 1 ? r.data.results : [])).catch(() => {});
+  }, [organizationId]);
   const [emps, setEmps] = useState([]);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("Notice Period"); // no "Everyone" tab, starts on first stage
@@ -268,18 +340,23 @@ export default function Offboarding() {
   const notify = (m) => { setToast(m); setTimeout(() => setToast(""), 2500); };
   const pending = useRef({}); // id -> { data, timer }
   const fail = (err) => notify(err.response?.data?.detail || "Request failed. Please try again.");
-  const load = () => api.get("offboarding/").then((r) => setEmps(r.data)).catch(fail);
-  useEffect(() => { load(); }, []);
+  const load = () => api.get("offboarding/", orgParams).then((r) => setEmps(r.data)).catch(fail);
+  useEffect(() => { load(); }, [org]);
   const local = (id, p) => setEmps((all) => all.map((e) => (e.id === id ? { ...e, ...p } : e)));
   const flush = (id, extra = {}) => {
     clearTimeout(pending.current[id]?.timer);
     const data = { ...pending.current[id]?.data, ...extra };
     delete pending.current[id];
-    return api.patch(`offboarding/${id}/`, data).then(() => true).catch((err) => { fail(err); load(); return false; });
+    return api.patch(`offboarding/${id}/`, data, orgParams).then(() => true).catch((err) => { fail(err); load(); return false; });
   };
   // update the screen at once, save after the user stops typing
   const patch = (id, p) => {
     if (!Object.entries(p).every(([k, v]) => allowed(k, v))) return denied();
+    if ("lastWorkingDay" in p) {
+      const joined = emps.find((e) => e.id === id)?.joinedOn;
+      if (!p.lastWorkingDay) return notify("Last working day is required");
+      if (p.lastWorkingDay >= "1900" && joined && p.lastWorkingDay < joined) return notify("Last working day cannot be before the joining date");
+    }
     local(id, p);
     const item = pending.current[id] || { data: {} };
     clearTimeout(item.timer);
@@ -316,22 +393,22 @@ export default function Offboarding() {
 
   const save = async (data) => {
     try {
-      if (data.id) await api.patch(`offboarding/${data.id}/`, data);
-      else await api.post("offboarding/", data);
-      await load(); setModal(null); notify(data.id ? "Exit details updated" : "Offboarding started");
+      if (data.id) await api.patch(`offboarding/${data.id}/`, data, orgParams);
+      else await api.post("offboarding/", data, orgParams);
+      await load(); setModal(null);
     } catch (err) { fail(err); }
   };
   const relieve = async (e) => {
     if (!canRelieve) return denied();
     if (doneCount(e) < CHECKLIST.length) return notify("Complete all clearance items first");
     if (e.fnfStatus !== "Paid") return notify("Mark full and final settlement as Paid first");
-    if (await flush(e.id, { relievedOn: today() })) { await load(); notify(`${e.name} relieved`); }
+    if (await flush(e.id, { relievedOn: today() })) { await load(); }
   };
   const remove = async (id) => {
     try {
       clearTimeout(pending.current[id]?.timer); delete pending.current[id];
-      await api.delete(`offboarding/${id}/`);
-      await load(); setModal(null); if (openId === id) setOpenId(null); notify("Record deleted");
+      await api.delete(`offboarding/${id}/`, orgParams);
+      await load(); setModal(null); if (openId === id) setOpenId(null);
     } catch (err) { fail(err); }
   };
   const filtersOn = q || dept !== "All" || type !== "All";
@@ -353,6 +430,7 @@ export default function Offboarding() {
 
   return (
     <div className="ob">
+      {!organizationId && <OrgPicker orgs={orgs} value={org || orgs[0]?.id || ""} onChange={(id) => { setModal(null); setOpenId(null); setEmps([]); setOrg(id); }} />}
       <header className="ob-top">
         <div className="ob-top__main">
           <h1>Offboarding</h1>
@@ -474,7 +552,7 @@ export default function Offboarding() {
         })}
       </main>
 
-      {modal?.type === "form" && <EmployeeForm initial={modal.emp} onSave={save} onClose={() => setModal(null)} />}
+      {modal?.type === "form" && <EmployeeForm initial={modal.emp} orgId={org} taken={emps.map((e) => e.empId)} onSave={save} onClose={() => setModal(null)} />}
       {modal?.type === "delete" && active && (
         <Modal title="Delete this record?" onClose={() => setModal(null)}>
           <p className="ob-confirm">The offboarding record of {active.name} ({active.empId}) will be removed permanently.</p>

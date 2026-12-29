@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, FileText, UploadCloud, FileImage, File, Download, Eye, ArrowLeft, CheckCircle2, AlertCircle, Trash2, FolderOpen, Plus, CalendarDays, Users } from "lucide-react";
 import "./Document.css";
 import api from "../api";
+import { OrgPicker } from "./Leavepermission";
 
 const TYPES = ["Medical Certificate", "Doctor Certificate", "Prescription", "Payslip", "Government ID", "Address Proof", "Educational Certificate", "Experience Letter", "Offer Letter", "Employment Contract", "Insurance Document", "Other"];
 const initials = (name) => name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
@@ -15,19 +16,21 @@ const isValidDateInput = (value) => {
   return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
 };
 
-function useDocuments() {
+function useDocuments(organizationId) {
   const [data, setData] = useState({ me: "", employees: [], documents: [] });
   const [loadError, setLoadError] = useState("");
   const message = (err) => err.response?.data?.detail || (err.response ? `Error ${err.response.status}: ${err.config?.url}` : `Server reach aagala (${err.message})`);
-  useEffect(() => { api.get("documents/").then((r) => setData(r.data)).catch((err) => setLoadError(message(err))); }, []);
+  const [org, setOrg] = useState(organizationId || "");
+  const url = org ? `documents/?org=${org}` : "documents/";
+  useEffect(() => { api.get(url).then((r) => setData(r.data)).catch((err) => setLoadError(message(err))); }, [url]);
   // returns "" on success, else the error text
   const upload = async (fields) => {
     const body = new FormData();
     Object.entries(fields).forEach(([k, v]) => v && body.append(k, v));
-    try { setData((await api.post("documents/", body, { headers: { "Content-Type": "multipart/form-data" } })).data); return ""; }
+    try { setData((await api.post(data.orgs?.length ? `documents/?org=${data.orgId}` : "documents/", body, { headers: { "Content-Type": "multipart/form-data" } })).data); return ""; }
     catch (err) { return message(err); }
   };
-  return { ...data, loadError, upload };
+  return { ...data, loadError, upload, setOrg };
 }
 
 function DocumentCards({ documents, onView }) {
@@ -105,8 +108,8 @@ function AdminUploadModal({ employees, onClose, onUpload }) {
   </form></div>;
 }
 
-export default function SuperAdminDocuments() {
-  const { documents: docs, employees: EMPLOYEES, loadError, upload } = useDocuments();
+export default function SuperAdminDocuments({ organizationId }) {
+  const { documents: docs, employees: EMPLOYEES, loadError, upload, orgs, orgId, setOrg } = useDocuments(organizationId);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -136,6 +139,7 @@ export default function SuperAdminDocuments() {
     <header className="cd-page-header"><div className="cd-heading-mark"><FileText size={21}/></div><div><h1>Compliance Documents</h1><p>Search for an employee to view uploaded documents or upload a new document.</p></div></header>
     {loadError && <p className="cd-message cd-error"><AlertCircle size={16}/>{loadError}</p>}
     {uploadNotice && <p className="cd-upload-toast"><CheckCircle2 size={16}/>{uploadNotice}</p>}
+    {!organizationId && <OrgPicker orgs={orgs} value={orgId} onChange={(id) => { clear(); setOrg(id); }} />}
     <section className="cd-search-panel"><label htmlFor="cd-search">Find employee documents</label><div className="cd-search-row"><div className="cd-search-wrap"><Search size={19}/><input ref={searchRef} id="cd-search" value={query} placeholder="Search by employee name, Employee ID, email or reference number" onFocus={() => setSuggestionsOpen(true)} onChange={(event) => { setQuery(event.target.value); setSelected(null); setSuggestionsOpen(true); }}/>{query && <button className="cd-search-clear" aria-label="Clear search" onClick={clear}><X size={17}/></button>}</div><button className="cd-button cd-button-primary cd-search-submit" onClick={() => { setSuggestionsOpen(true); searchRef.current?.focus(); }}><Search size={16}/> Search</button><button className="cd-button cd-button-light cd-search-reset" onClick={clear}>Clear</button></div>
       <div className="cd-filter-row"><label><span><FileText size={14}/> Document type</span><select value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); if (query.trim()) setSuggestionsOpen(true); }}><option value="">All document types</option>{TYPES.filter((item) => item !== "Other").map((item) => <option key={item}>{item}</option>)}</select></label><label><span><Users size={14}/> Team</span><select value={teamFilter} onChange={(event) => { setTeamFilter(event.target.value); if (query.trim()) setSuggestionsOpen(true); }}><option value="">All teams</option>{[...new Set(EMPLOYEES.map((person) => person.team))].map((item) => <option key={item}>{item}</option>)}</select></label></div>
       {suggestionsOpen && query.trim() && <div className="cd-suggestions">{matches.length ? matches.map((person) => <button key={person.id} onClick={() => choose(person)}><span className="cd-avatar">{initials(person.name)}</span><span className="cd-suggestion-copy"><strong>{person.name}</strong><small>{person.id} · {person.email} · {person.team}</small></span><span className="cd-suggestion-arrow">↗</span></button>) : <p>No employees match “{query}” and the selected filters.</p>}</div>}

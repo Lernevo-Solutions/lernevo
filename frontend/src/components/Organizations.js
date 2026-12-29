@@ -77,7 +77,7 @@ const ORGANIZATION_STORAGE_BRIDGE = Symbol.for("lernevo.organizationStorageBridg
 let storageMethodsOriginal = null;
 let storageMethodsWrapped = null;
 // Login keys must never be scoped, otherwise API calls lose the token inside a workspace.
-const unscopedStorageKeys = new Set(["lv-role", "lernevo_user", "user", "role", "auth_token", "token", "user_name", "user_code", "user_email"]);
+const unscopedStorageKeys = new Set(["lv-role", "lernevo_user", "user", "role", "auth_token", "token", "user_name", "user_code", "user_email", "lv-active-org"]);
 function setOrganizationStorageScope(organizationName) {
   const storage = window.Storage?.prototype;
   if (!storage) return;
@@ -320,6 +320,8 @@ export default function Organizations() {
 
   // modal: { mode: "add" | "edit" | "view" | "delete", org?: original org being edited/viewed/deleted }
   const [modal, setModal] = useState(null);
+  // showing the organization list again = no organization selected
+  useEffect(() => { sessionStorage.removeItem("lv-active-org"); }, []);
   const [form, setForm] = useState(EMPTY_FORM);
 
   const activeId = activeOrganization?.id;
@@ -367,6 +369,7 @@ export default function Organizations() {
       globalAppearanceRef.current = captureGlobalAppearance();
     }
     setOrganizationStorageScope(organization.id);
+    sessionStorage.setItem("lv-active-org", organization.id);
     if (allAssignmentsRef.current) setAssignments(allAssignmentsRef.current.filter((assignment) => assignment.organization === organization.name));
     setActiveOrganization(organization);
     setPermissionOrganization(organization);
@@ -377,6 +380,7 @@ export default function Organizations() {
     restoreGlobalAppearance(globalAppearanceRef.current);
     globalAppearanceRef.current = null;
     setOrganizationStorageScope(null);
+    sessionStorage.removeItem("lv-active-org");
     if (allAssignmentsRef.current) setAssignments(allAssignmentsRef.current);
     allAssignmentsRef.current = null;
     setActiveOrganization(null);
@@ -439,6 +443,8 @@ export default function Organizations() {
         }
         : moduleId === "job-codes"
           ? { organizationFilter: org.name, organizationId: organizationIdFor(org), embedded: true }
+          : moduleId === "leave" || moduleId === "compliance"
+            ? { organizationId: org.id }
           : moduleId === "permissions"
             ? {
               organization: org,

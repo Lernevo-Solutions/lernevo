@@ -114,7 +114,8 @@ const withBrand = (list, brand) => list.map((s) => (s.ownBrand ? s : { ...s, bg:
 // course duration typed in the editor's Settings tab (saved under its own key so the landing page always shows the latest value)
 const minsOf = (course) => { try { const m = parseInt(localStorage.getItem(`lernevo.min.${course.id}`), 10); if (m >= 1) return m; } catch (e) { /* ignore */ } return course.min || 20; };
 const loadSlides = (course) => {
-  const { slides, brand } = loadCourse(course);   // exactly what the editor holds (or would open with)
+  // published launch: slides come from the server. Editor preview: from the editor's saved deck
+  const { slides, brand } = course.published ? course : loadCourse(course);
   return withBrand(slides, brand);
 };
 
@@ -211,8 +212,9 @@ function useNarrator(rateRef, overrideRef) {
     if (!opts.text && vc.mode === "audio") {
       const b = await aGet(slide.id).catch(() => null);
       if (token !== run.current) return;
-      if (b) {
-        const a = new Audio(URL.createObjectURL(b));
+      const url = slide.audioUrl || (b && URL.createObjectURL(b));   // server file first
+      if (url) {
+        const a = new Audio(url);
         a.playbackRate = rateRef.current;
         a.ontimeupdate = () => a.duration && setProg(a.currentTime / a.duration);
         a.onended = () => { setState("idle"); setProg(1); const cb = opts.onEnd; job.current = null; audio.current = null; if (cb) cb(); };
