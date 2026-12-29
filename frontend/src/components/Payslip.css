@@ -154,3 +154,41 @@
 }
 /* Sidebar + Topbar now come from the app layout, so no own sidebar slot / extra offset here */
 @media(min-width:761px){.pay-admin-main{width:100%;height:calc(100vh - 64px)}}
+
+.pay-admin-layout .pay-admin-main{padding-top:12px}
+.pay-admin-layout .pay-admin-heading{margin-bottom:12px}
+.pay-admin-layout .pay-team-heading{align-items:center}
+.pay-admin-layout .pay-team-heading h2{margin:0}
+.pay-admin-layout .pay-team-heading-controls{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0}
+.pay-team-org>label{gap:7px!important;margin:0!important;color:#53637a;font-size:12px;white-space:nowrap}
+.pay-team-org select,.pay-period-picker select{box-sizing:border-box;height:36px;border:1px solid #dce3ed;border-radius:8px;background:#fff;color:#33445b;font:inherit;font-size:12px}
+.pay-team-org select{width:clamp(115px,15vw,200px);min-width:0!important;padding:0 8px!important}
+.pay-period-picker{display:flex;align-items:center;gap:7px;height:36px;padding:0 9px;border:1px solid #dce3ed;border-radius:8px;background:#fff;color:#526b91;white-space:nowrap}
+.pay-period-picker svg{flex:none}
+.pay-period-picker select{width:auto;min-width:0;height:34px;padding:0 2px;border:0;background:transparent}
+.pay-team-org select:focus-visible,.pay-period-picker:focus-within{outline:2px solid #9fc2ff;outline-offset:2px}
+.pay-period-picker select:focus-visible{outline:none}
+.pay-admin-layout>.pay-toast-template-success,.pay-admin-layout>.pay-toast-template-error{
+  position:fixed;top:16px;right:20px;bottom:auto;left:auto;z-index:1300;
+  display:flex;align-items:center;gap:9px;box-sizing:border-box;
+  width:max-content;max-width:min(360px,calc(100vw - 32px));height:auto;min-height:0;
+  padding:10px 13px;border:1px solid #d8e5f7;border-radius:9px;
+  background:#fff;color:#28466e;box-shadow:0 5px 18px #1d36551c;
+  font-size:13px;line-height:1.4;pointer-events:none
+}
+.pay-toast-icon{flex:none;color:#2870cf}
+.pay-admin-layout>.pay-toast-template-error{border-color:#efcdd2;color:#a13343}
+@media(max-width:760px){
+  .pay-admin-layout .pay-admin-heading{gap:8px}
+  .pay-admin-layout .pay-team-heading{flex-direction:row;flex-wrap:wrap;align-items:center}
+  .pay-admin-layout .pay-team-heading-controls{width:auto;flex:1 1 auto;justify-content:flex-end;gap:7px}
+}
+@media(max-width:520px){
+  .pay-admin-layout .pay-team-heading-controls{flex:1 1 100%;justify-content:space-between;align-items:flex-end}
+  .pay-team-org>label{flex-direction:column;align-items:flex-start!important;gap:4px!important}
+  .pay-team-org{min-width:0}
+  .pay-team-org select{width:clamp(105px,34vw,170px)}
+  .pay-period-picker{gap:4px;padding:0 6px}
+  .pay-period-picker select{font-size:11px}
+  .pay-admin-layout>.pay-toast-template-success,.pay-admin-layout>.pay-toast-template-error{right:16px}
+}
