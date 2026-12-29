@@ -15,17 +15,17 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Names the built-in fields already use (extra fields can't reuse them)
 const RESERVED_LABELS = [
-  "name", "full name", "email", "phone", "role", "status", "organization",
+  "name", "full name", "team", "teams handled", "email", "phone", "country code", "role", "status", "organization",
   "department", "designation", "date of joining", "joining date", "user id", "password",
 ];
 const newCustomField = () => ({ id: `cf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, label: "", value: "" });
 
 // Field names shown in the form / table / view. Users can rename them with the pencil icon.
 const DEFAULT_LABELS = {
-  code: "User ID", name: "Full Name", email: "Email", phone: "Phone",
+  code: "User ID", name: "Full Name", email: "Email", countryCode: "Country Code", phone: "Phone",
   designation: "Designation", joiningDate: "Date of Joining", role: "Role",
   status: "Status", organization: "Organization", department: "Department",
-  password: "Temporary Password",
+  password: "Temporary Password", team: "Team", managedTeams: "Teams Handled",
 };
 const LABELS_KEY = "uc_field_labels";
 function loadLabels() {
@@ -65,9 +65,32 @@ function FieldLabel({ id, k, labels, onRename, required, rename }) {
   );
 }
 
+const COUNTRY_CODES = [
+  ["+91", "India"], ["+1", "USA / Canada"], ["+44", "UK"], ["+971", "UAE"], ["+65", "Singapore"],
+  ["+61", "Australia"], ["+49", "Germany"], ["+33", "France"], ["+81", "Japan"],
+  ["+27", "South Africa"], ["+64", "New Zealand"],
+];
+
+// [min, max] digits of the phone number, without country code and without the leading 0
+const PHONE_LENGTHS = {
+  "+91": [10, 10], "+1": [10, 10], "+44": [10, 10], "+971": [9, 9], "+65": [8, 8], "+61": [9, 9],
+  "+49": [10, 11], "+33": [9, 9], "+81": [9, 10], "+27": [9, 9], "+64": [8, 10],
+};
+const phoneLimits = (code) => PHONE_LENGTHS[code] || [4, 15];
+const lengthText = (code) => {
+  const [min, max] = phoneLimits(code);
+  return min === max ? `${max}` : `${min} to ${max}`;
+};
+// digits only, pasted country code / leading 0 removed, cut at the country's limit
+const cleanPhone = (value, code) => {
+  const text = value.trim();
+  const local = text.startsWith(code) ? text.slice(code.length) : text;
+  return local.replace(/\D/g, "").replace(/^0+/, "").slice(0, phoneLimits(code)[1]);
+};
+
 const EMPTY_FORM = {
-  customFields: [],
-  name: "", email: "", phone: "", role: "Employee",
+  customFields: [], teamId: "", managedTeamIds: [],
+  name: "", email: "", countryCode: "+91", phone: "", role: "User",
   organization: "", department: "", designation: "", joiningDate: "",
   password: "", status: "Active", sendEmail: true, code: "",
 };
@@ -89,6 +112,9 @@ function generatePassword() {
 const initialsOf = (name) =>
   name.split(" ").filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
+// Manager / HR: avanga paakura teams. Mathavanga: avanga irukka team.
+const teamsOf = (u) => (u.managedTeams?.length ? u.managedTeams : u.team ? [u.team] : []);
+
 export default function UserCreation({ organizationFilter = "" } = {}) {
   const [access, setAccess] = useState([]);
   // server sonnadhu mattum. Edhaavadhu oru users access irundhaa view um undu (access.py maadhiri)
@@ -97,6 +123,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
   const [users, setUsers] = useState([]);
   const [organizations, setOrganizations] = useState([]);
   const [roles, setRoles] = useState([]);
+  const [teams, setTeams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -123,6 +150,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
         setAccess(data.access);
         setOrganizations(data.organizations);
         setRoles(data.roles);
+        setTeams(data.teams || []);
         if (data.access.some((k) => k.startsWith("users."))) setUsers((await api.get("/user-accounts/")).data);
       } catch (err) {
         if (err.response?.status !== 403) setLoadError(errorText(err));
@@ -153,7 +181,7 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
     return users.filter(
       (u) =>
         (!organizationFilter || u.organization === organizationFilter) &&
-        (!q || `${u.name} ${u.email} ${u.code} ${u.organization} ${u.department}`.toLowerCase().includes(q)) &&
+        (!q || `${u.name} ${u.email} ${u.code} ${u.organization} ${u.department} ${teamsOf(u).join(" ")}`.toLowerCase().includes(q)) &&
         (roleFilter === "All" || u.role === roleFilter) &&
         (statusFilter === "All" || u.status === statusFilter)
     );
@@ -192,19 +220,36 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
 
   const changeOrg = (name) => {
     const org = organizations.find((o) => o.name === name);
-    setForm((f) => ({ ...f, organization: name, department: org ? org.department || "" : f.department }));
+    setForm((f) => ({ ...f, organization: name, teamId: "", managedTeamIds: [], department: org ? org.department || "" : f.department }));
     setErrors((e) => ({ ...e, organization: undefined }));
   };
+
+  const orgTeams = teams.filter((t) => t.organization === form.organization);
+  const handlesTeams = ["Manager", "HR Manager"].includes(form.role);
+  const toggleTeam = (id) => setField("managedTeamIds", form.managedTeamIds.includes(id)
+    ? form.managedTeamIds.filter((teamId) => teamId !== id)
+    : [...form.managedTeamIds, id]);
 
   const validate = () => {
     const e = {};
     const editingId = modal?.mode === "edit" ? modal.user.id : null;
+    const sameName = (value) => value.trim().replace(/\s+/g, " ").toLowerCase();
+    const nameChanged = !editingId || sameName(form.name) !== sameName(modal.user.name)
+      || form.organization !== modal.user.organization;
     if (!form.name.trim()) e.name = `${labels.name} is required`;
+    else if (nameChanged && users.some((u) => u.id !== editingId && u.organization === form.organization
+      && sameName(u.name) === sameName(form.name)))
+      e.name = `A user with this ${labels.name.toLowerCase()} already exists`;
+    const [minDigits, maxDigits] = phoneLimits(form.countryCode);
+    const digits = form.phone.length;
+    if (digits && (!/^\d+$/.test(form.phone) || digits < minDigits || digits > maxDigits))
+      e.phone = `Enter ${lengthText(form.countryCode)} digits for ${form.countryCode}`;
     if (!form.email.trim()) e.email = `${labels.email} is required`;
     else if (!EMAIL_RE.test(form.email.trim())) e.email = `Enter a valid ${labels.email.toLowerCase()}`;
     else if (users.some((u) => u.id !== editingId && u.email.toLowerCase() === form.email.trim().toLowerCase()))
       e.email = `A user with this ${labels.email.toLowerCase()} already exists`;
     if (!form.organization) e.organization = `Select ${labels.organization.toLowerCase()}`;
+    if (handlesTeams && orgTeams.length && !form.managedTeamIds.length) e.managedTeamIds = "Select at least one team";
     if (modal?.mode === "edit") {
       if (!form.code.trim()) e.code = `${labels.code} is required`;
       else if (users.some((u) => u.id !== editingId && String(u.code).toLowerCase() === form.code.trim().toLowerCase()))
@@ -230,10 +275,12 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
     if (modal?.mode === "add" ? !hasPermission("users.create") : !hasPermission("users.update")) return;
     if (sending || !validate()) return;
     const clean = {
-      name: form.name.trim(), email: form.email.trim(), phone: form.phone.trim(),
+      name: form.name.trim(), email: form.email.trim(),
+      countryCode: form.countryCode, phone: form.phone,
       role: form.role, organization: form.organization,
       department: form.department.trim(), status: form.status,
       designation: form.designation.trim(), joiningDate: form.joiningDate,
+      teamId: form.teamId, managedTeamIds: handlesTeams ? form.managedTeamIds : [],
       customFields: form.customFields
         .filter((c) => c.label.trim())
         .map((c) => ({ id: c.id, label: c.label.trim(), value: c.value.trim() })),
@@ -351,13 +398,13 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
                   <thead>
                     <tr>
                       <th>{labels.name}</th><th>{labels.code}</th><th>{labels.role}</th><th>{labels.organization}</th>
-                      <th>{labels.department}</th><th>{labels.status}</th><th className="uc-actions-col">Actions</th>
+                      <th>{labels.department}</th><th>{labels.team}</th><th>{labels.status}</th><th className="uc-actions-col">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {pageRows.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="uc-empty">
+                        <td colSpan={8} className="uc-empty">
                           {loading ? "Loading..." : users.length === 0 ? "No users yet. Click “Create User” to add the first one." : "No users match your filters."}
                         </td>
                       </tr>
@@ -374,6 +421,11 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
                           <td><span className="uc-role">{u.role}</span></td>
                           <td>{u.organization}</td>
                           <td className="uc-dim">{u.department || "—"}</td>
+                          <td>
+                            {teamsOf(u).length
+                              ? <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{teamsOf(u).map((t) => <span className="uc-role" key={t}>{t}</span>)}</div>
+                              : <span className="uc-dim">—</span>}
+                          </td>
                           <td>
                             <span className={`uc-badge ${u.status === "Active" ? "uc-badge-active" : "uc-badge-inactive"}`}>{u.status}</span>
                           </td>
@@ -435,9 +487,25 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
                 <input id="uc-email" type="email" value={form.email} onChange={(e) => setField("email", e.target.value)} placeholder="name@company.com" />
                 {errors.email && <em>{errors.email}</em>}
               </div>
-              <div className="uc-field">
-                <FieldLabel id="uc-phone" k="phone" labels={labels} onRename={setLabel} rename={renameMode} />
-                <input id="uc-phone" value={form.phone} onChange={(e) => setField("phone", e.target.value)} placeholder="+91 98765 43210" />
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap: 14 }}>
+                <div className="uc-field">
+                  <FieldLabel id="uc-country-code" k="countryCode" labels={labels} onRename={setLabel} rename={renameMode} />
+                  <select id="uc-country-code" value={form.countryCode} onChange={(e) => {
+                    const code = e.target.value;
+                    setForm((f) => ({ ...f, countryCode: code, phone: f.phone.slice(0, phoneLimits(code)[1]) }));
+                    setErrors((er) => ({ ...er, phone: undefined }));
+                  }}>
+                    {COUNTRY_CODES.map(([code, country]) => <option key={code} value={code}>{code} ({country})</option>)}
+                    {!COUNTRY_CODES.some(([code]) => code === form.countryCode) && <option>{form.countryCode}</option>}
+                  </select>
+                </div>
+                <div className="uc-field">
+                  <FieldLabel id="uc-phone" k="phone" labels={labels} onRename={setLabel} rename={renameMode} />
+                  <input id="uc-phone" type="tel" inputMode="numeric" value={form.phone}
+                    onChange={(e) => setField("phone", cleanPhone(e.target.value, form.countryCode))}
+                    placeholder={`${lengthText(form.countryCode)} digits`} />
+                  {errors.phone && <em>{errors.phone}</em>}
+                </div>
               </div>
               <div className="uc-row">
                 <div className="uc-field">
@@ -479,6 +547,33 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
                 <FieldLabel id="uc-dept" k="department" labels={labels} onRename={setLabel} rename={renameMode} />
                 <input id="uc-dept" value={form.department} onChange={(e) => setField("department", e.target.value)} placeholder="Auto-filled from the organization" />
               </div>
+
+              {(form.role === "User" || form.role === "Employee") && (
+                <div className="uc-field">
+                  <FieldLabel id="uc-team" k="team" labels={labels} onRename={setLabel} rename={renameMode} />
+                  <select id="uc-team" value={form.teamId} onChange={(e) => setField("teamId", e.target.value)}>
+                    <option value="">No team</option>
+                    {orgTeams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  {errors.teamId && <em>{errors.teamId}</em>}
+                </div>
+              )}
+              {handlesTeams && (
+                <div className="uc-field">
+                  <FieldLabel id="uc-teams" k="managedTeams" labels={labels} onRename={setLabel} rename={renameMode} required />
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
+                    {orgTeams.map((t) => (
+                      <span key={t.id} onClick={() => toggleTeam(t.id)} style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                        <input type="checkbox" aria-label={t.name} checked={form.managedTeamIds.includes(t.id)} readOnly
+                          style={{ width: 16, height: 16, padding: 0, margin: 0 }} />
+                        {t.name}
+                      </span>
+                    ))}
+                  </div>
+                  {!orgTeams.length && <small>No teams in this organization yet.</small>}
+                  {errors.managedTeamIds && <em>{errors.managedTeamIds}</em>}
+                </div>
+              )}
 
               {/* ---------- Extra fields ---------- */}
               <div className="uc-extra">
@@ -597,10 +692,12 @@ export default function UserCreation({ organizationFilter = "" } = {}) {
             <div className="uc-modal-body">
               {[
                 [labels.name, modal.user.name], [labels.code, modal.user.code], [labels.email, modal.user.email],
-                [labels.phone, modal.user.phone || "—"], [labels.role, modal.user.role],
+                [labels.phone, modal.user.phone ? `${modal.user.countryCode} ${modal.user.phone}` : "—"], [labels.role, modal.user.role],
                 [labels.designation, modal.user.designation || "—"], [labels.joiningDate, modal.user.joiningDate || "—"],
                 [labels.organization, modal.user.organization], [labels.department, modal.user.department || "—"],
-                [labels.status, modal.user.status], ["Created on", modal.user.createdAt],
+                [labels.status, modal.user.status],
+                [labels.team, modal.user.team || "—"],
+                [labels.managedTeams, (modal.user.managedTeams || []).join(", ") || "—"], ["Created on", modal.user.createdAt],
                 ...(modal.user.customFields || []).map((c) => [c.label, c.value || "—"]),
               ].map(([l, v]) => (
                 <div className="uc-view-row" key={l}><span>{l}</span><b>{v}</b></div>

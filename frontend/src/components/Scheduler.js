@@ -287,9 +287,18 @@ function DayModal({ emp, date, items, onEdit, onAdd, onClose, canEdit, canCreate
 /* ---------------------------------------------------------------------
    Team popup (super admin): create or edit a team and pick its people
    --------------------------------------------------------------------- */
-export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canCreate = true, canUpdate = true, canDelete = true }) {
+// Manager list (Scheduler render aagum pothu set aagum): TeamModal la badge kaata
+const nameKey = (n) => String(n || "").trim().replace(/\s+/g, " ").toLowerCase();
+let managerNames = new Set();
+const isManager = (e) => managerNames.has(nameKey(e.name));
+
+// Super Admin Scheduler la varakoodadhu
+const notSuperAdmin = (e) => !/^super[ _]?admin$/i.test(String(e.role || "").trim());
+
+export function TeamModal({ team, people: allPeople, teams, onSave, onDelete, onClose, canCreate = true, canUpdate = true, canDelete = true }) {
   const { hasPermission } = usePermissionSystem();
   const editing = Boolean(team);
+  const people = useMemo(() => allPeople.filter(notSuperAdmin), [allPeople]);
   const [name, setName] = useState((team && team.name) || "");
   const [lead, setLead] = useState(team && team.lead != null ? String(team.lead) : "");
   const [members, setMembers] = useState(() => new Set(team ? people.filter((e) => e.team === team.id).map((e) => e.id) : []));
@@ -359,7 +368,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canC
             <span>Team lead</span>
             <select value={lead} onChange={(e) => setLead(e.target.value)}>
               <option value="">Select a lead</option>
-              {everyone.map((e) => <option key={e.id} value={e.id}>{e.name} · {e.role}{e.isNew ? " (new)" : ""}</option>)}
+              {everyone.map((e) => <option key={e.id} value={e.id}>{e.name} · {isManager(e) ? "Manager · " : ""}{e.role}{e.isNew ? " (new)" : ""}</option>)}
             </select>
           </label>
         </div>
@@ -400,6 +409,7 @@ export function TeamModal({ team, people, teams, onSave, onDelete, onClose, canC
                     <Avatar emp={e} />
                     <span className="sc-pn"><b>{e.name}</b><small>{e.role} · {e.dept}{e.org ? ` · ${e.org}` : ""}</small></span>
                     {e.isNew && <em className="sc-new">New</em>}
+                    {!e.isNew && isManager(e) && <em className="sc-lead">Manager</em>}
                     {String(e.id) === lead && <em className="sc-lead">Lead</em>}
                     {from && on && String(e.id) !== lead && <em className="sc-moves">moves from {from}</em>}
                     {from && !on && <em className="sc-in">in {from}</em>}
@@ -554,12 +564,22 @@ function AdminScheduler({ people, teams, plans, onTeam, managers, actions, canCr
     return m;
   }, [mgrs]);
   const visTeams = useMemo(
-    () => teams.filter((t) => mgrFilter === "all" || (mgrFilter === "none" ? !mgrOfTeam[t.id] : mgrOfTeam[t.id] === mgrFilter)),
+    () => teams.filter((t) => mgrFilter === "all" || mgrFilter === "managers" || (mgrFilter === "none" ? !mgrOfTeam[t.id] : mgrOfTeam[t.id] === mgrFilter)),
     [teams, mgrFilter, mgrOfTeam]
   );
   const visTeamIds = useMemo(() => new Set(visTeams.map((t) => t.id)), [visTeams]);
-  const scopePeople = useMemo(() => (mgrFilter === "all" ? people : people.filter((e) => visTeamIds.has(e.team))), [people, mgrFilter, visTeamIds]);
-  const inTeam = useMemo(() => scopePeople.filter((e) => teamFilter === "all" || e.team === teamFilter), [scopePeople, teamFilter]);
+  const scopePeople = useMemo(() => {
+    if (mgrFilter === "all") return people;                        // everyone
+    if (mgrFilter === "managers") return people.filter(isManager); // managers only
+    if (mgrFilter === "none") return people.filter((e) => visTeamIds.has(e.team));
+    const chosen = mgrs.find((g) => g.id === mgrFilter);
+    return people.filter((e) => visTeamIds.has(e.team) || (chosen && nameKey(e.name) === nameKey(chosen.name)));
+  }, [people, mgrs, mgrFilter, visTeamIds]);
+  const inTeam = useMemo(() => scopePeople.filter((e) => {
+    if (teamFilter === "all") return true;
+    if (mgrFilter !== "managers") return e.team === teamFilter;
+    return mgrs.some((g) => nameKey(g.name) === nameKey(e.name) && g.teamIds.includes(teamFilter)); // that team's manager
+  }), [scopePeople, teamFilter, mgrFilter, mgrs]);
   const pickMgr = (id) => { setMgrFilter(id); setTeamFilter("all"); };
   const activeMgr = mgrs.find((g) => g.id === mgrFilter);
   const activeTeam = teams.find((t) => t.id === teamFilter);
@@ -700,14 +720,14 @@ function AdminScheduler({ people, teams, plans, onTeam, managers, actions, canCr
 
       <nav className="sc-tbar" aria-label="Manager and teams">
         <div className="sc-mdd" ref={mgrRef}>
-          <span className="sc-bar-lbl">Manager</span>
+          <span className="sc-bar-lbl">Show</span>
           <div className="sc-mdd-wrap">
             <button type="button" className={`sc-mdd-btn ${mgrOpen ? "is-open" : ""}`} aria-haspopup="listbox" aria-expanded={mgrOpen} onClick={() => setMgrOpen((v) => !v)}>
               {activeMgr
                 ? <span className="sc-tic" style={{ "--h": hueOf(activeMgr.id) }}>{activeMgr.name.slice(0, 2).toUpperCase()}</span>
                 : <span className={`sc-tic ${mgrFilter === "all" ? "sc-tic--all" : ""}`}>{mgrFilter === "all" ? "★" : "?"}</span>}
               <span className="sc-tt">
-                <b>{activeMgr ? activeMgr.name : mgrFilter === "none" ? "No manager" : "All managers"}</b>
+                <b>{activeMgr ? activeMgr.name : mgrFilter === "none" ? "No manager" : mgrFilter === "managers" ? "All managers" : "Everyone"}</b>
                 <small>{activeMgr
                   ? `${visTeams.length} ${visTeams.length === 1 ? "team" : "teams"} · ${scopePeople.length} ${scopePeople.length === 1 ? "person" : "people"}`
                   : `${mgrs.length} ${mgrs.length === 1 ? "manager" : "managers"} · ${teams.length} ${teams.length === 1 ? "team" : "teams"}`}</small>
@@ -715,13 +735,18 @@ function AdminScheduler({ people, teams, plans, onTeam, managers, actions, canCr
               <i className="sc-caret" aria-hidden="true">▾</i>
             </button>
             {mgrOpen && (
-              <div className="sc-mdd-menu" role="listbox" aria-label="Choose a manager">
-                <div className={`sc-mdd-row ${mgrFilter === "all" ? "is-on" : ""}`}>
-                  <button type="button" role="option" aria-selected={mgrFilter === "all"} className="sc-mdd-main" onClick={() => { pickMgr("all"); setMgrOpen(false); }}>
-                    <span className="sc-tic sc-tic--all">★</span>
-                    <span className="sc-tt"><b>All managers</b><small>{teams.length} {teams.length === 1 ? "team" : "teams"} · {people.length} people</small></span>
-                  </button>
-                </div>
+              <div className="sc-mdd-menu" role="listbox" aria-label="Choose who to show">
+                {[
+                  ["all", "★", "Everyone", `${people.length} users and managers`],
+                  ["managers", "M", "All managers", `${mgrs.length} ${mgrs.length === 1 ? "manager" : "managers"}`],
+                ].map(([id, icon, title, sub]) => (
+                  <div key={id} className={`sc-mdd-row ${mgrFilter === id ? "is-on" : ""}`}>
+                    <button type="button" role="option" aria-selected={mgrFilter === id} className="sc-mdd-main" onClick={() => { pickMgr(id); setMgrOpen(false); }}>
+                      <span className="sc-tic sc-tic--all">{icon}</span>
+                      <span className="sc-tt"><b>{title}</b><small>{sub}</small></span>
+                    </button>
+                  </div>
+                ))}
                 {mgrs.map((g) => {
                   const gt = teams.filter((t) => g.teamIds.includes(t.id));
                   const cnt = people.filter((p) => gt.some((t) => t.id === p.team)).length;
@@ -845,7 +870,7 @@ function AdminScheduler({ people, teams, plans, onTeam, managers, actions, canCr
                   <div className="sc-brow" key={e.id}>
                     <div className="sc-bwho">
                       <Avatar emp={e} />
-                      <span><b>{e.name}</b><small>{e.role}{e.org ? ` · ${e.org}` : ""}</small></span>
+                      <span><b>{e.name}</b><small>{isManager(e) ? "Manager · " : ""}{e.role}{e.org ? ` · ${e.org}` : ""}</small></span>
                     </div>
                     {days.map((day) => planCell(e, day))}
                   </div>
@@ -873,7 +898,7 @@ function AdminScheduler({ people, teams, plans, onTeam, managers, actions, canCr
                   <div className="sc-brow" key={e.id}>
                     <div className="sc-bwho">
                       <Avatar emp={e} />
-                      <span><b>{e.name}</b><small>{e.role}{e.org ? ` · ${e.org}` : ""}</small></span>
+                      <span><b>{e.name}</b><small>{isManager(e) ? "Manager · " : ""}{e.role}{e.org ? ` · ${e.org}` : ""}</small></span>
                     </div>
                     {monthDays.map((day) => planCell(e, day))}
                   </div>
@@ -1019,14 +1044,16 @@ function EmployeeScheduler({ me, people, teams, plans, actions, onMine }) {
   );
 }
 
-export default function Scheduler({ role = "superadmin", me, people, teams, plans, onTeam, onMine, managers = [], actions }) {
+export default function Scheduler({ role = "superadmin", me, people: allPeople, teams, plans, onTeam, onMine, managers = [], actions }) {
+  managerNames = new Set(managers.map((g) => nameKey(g.name)));
+  const people = useMemo(() => allPeople.filter(notSuperAdmin), [allPeople]);
   const { hasPermission } = usePermissionSystem();
   const permissions = {
     canCreatePlan: hasPermission("scheduler.schedule.create"), canUpdatePlan: hasPermission("scheduler.schedule.update"), canDeletePlan: hasPermission("scheduler.schedule.delete"),
     canCreateTeam: hasPermission("scheduler.teams.create"), canUpdateTeam: hasPermission("scheduler.teams.update"), canDeleteTeam: hasPermission("scheduler.teams.delete"),
-    canCreateManager: hasPermission("scheduler.managers.create"), canUpdateManager: hasPermission("scheduler.managers.update"), canDeleteManager: hasPermission("scheduler.managers.delete"),
+    canCreateManager: false, canUpdateManager: false, canDeleteManager: false,
   };
   return role === "superadmin"
     ? <AdminScheduler people={people} teams={teams} plans={plans} onTeam={onTeam} managers={managers} actions={actions} {...permissions} />
-    : <EmployeeScheduler me={me} people={people} teams={teams} plans={plans} actions={actions} onMine={onMine} />;
+    : <EmployeeScheduler me={me} people={allPeople} teams={teams} plans={plans} actions={actions} onMine={onMine} />;
 }
