@@ -1,10 +1,11 @@
+from functools import wraps
 from io import BytesIO
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage, get_connection
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.utils import timezone
 from reportlab.lib.pagesizes import A4
@@ -13,10 +14,50 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import (PaySlip, PayslipTemplate, PayslipType, PayslipTypeAssignment as Assignment,
+from .models import (Organization, PaySlip, PayslipTemplate, PayslipType, PayslipTypeAssignment as Assignment,
                      PaySlipRemark as Remark, Team, User)
 from .GoalsReview import safe, name_of
 from .Onboarding import HR_ROLES
+
+
+# Super Admin-ku organization illa: ?org=<id> (illana first active org) use pannum.
+# Matha users-ku pazhaya decorator (safe / access_view) apdiye odum.
+def org_access(normal, *extra):
+    def decorate(view):
+        others = normal(view)
+
+        def fail(message, code=400):
+            return Response({"detail": message}, status=code)
+
+        @wraps(view)
+        def wrapper(request, *args, **kwargs):
+            me = (User.objects.select_related("auth_user", "role", "team")
+                  .filter(auth_user=request.user, is_delete=False).first())
+            if not me or not (request.user.is_superuser or (me.role and me.role.name == "SUPER_ADMIN")):
+                return others(request, *args, **kwargs)
+            orgs = Organization.objects.filter(is_delete=False, is_active=True).order_by("name", "id")
+            me.org_choices = [{"id": o.pk, "name": o.name} for o in orgs]
+            ids = [o["id"] for o in me.org_choices]
+            if not ids:
+                return fail("Create an organization first.")
+            wanted = request.query_params.get("org", "")
+            # memory-la mattum; me.save() panna koodadhu
+            me.organization_id = next((i for i in ids if str(i) == wanted), ids[0])
+            me.team, me.is_super = None, True
+            try:
+                return view(request, me, *extra)
+            except PermissionError:
+                return fail("You do not have permission to do this.", 403)
+            except ObjectDoesNotExist:
+                return fail("Record not found.", 404)
+            except ValidationError as exc:
+                return fail(exc.messages[0])
+            except IntegrityError:
+                return fail("This record already exists.", 409)
+            except (KeyError, ValueError, ArithmeticError):
+                return fail("Invalid or missing data.")
+        return wrapper
+    return decorate
 
 
 def granted_keys(me):
@@ -25,6 +66,8 @@ def granted_keys(me):
 
 
 def can(me, key):
+    if getattr(me, "is_super", False):
+        return True
     return bool(me.role and me.role.name in HR_ROLES) or key in granted_keys(me)
 
 
@@ -315,9 +358,9 @@ def act(me, d, year, month):
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-@safe
+@org_access(safe, True)
 def payslip(request, me, _manager):
-    is_hr = bool(me.role and me.role.name in HR_ROLES)
+    is_hr = getattr(me, "is_super", False) or bool(me.role and me.role.name in HR_ROLES)
 
     rights = {k: can(me, f"payslips.{k}") for k in set(NEEDS.values())}
     see_all = can(me, "payslips.view") or any(rights.values())
@@ -362,4 +405,5 @@ def payslip(request, me, _manager):
                 act(me, d, year, month)
     data = state(me, see_all, year, month)
     data["can"] = rights
+    data["orgs"], data["orgId"] = getattr(me, "org_choices", []), me.organization_id
     return Response({"state": data, "result": result})

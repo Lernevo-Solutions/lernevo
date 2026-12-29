@@ -997,10 +997,18 @@ class Migration(migrations.Migration):
             name='is_delete',
             field=models.BooleanField(default=False),
         ),
-        migrations.AlterField(
+        migrations.RemoveField(
             model_name='dailygoal',
             name='user',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='daily_goals', to='app.user'),
+        ),
+        migrations.AddField(
+            model_name='dailygoal',
+            name='user',
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name='daily_goals',
+                to='app.user',
+            ),
         ),
         migrations.AlterField(
             model_name='jobcode',
@@ -1022,25 +1030,49 @@ class Migration(migrations.Migration):
             name='mobile',
             field=models.CharField(blank=True, default='', max_length=15),
         ),
-        migrations.AlterField(
+        migrations.RemoveField(
             model_name='resumedetection',
             name='user',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='resume_detections', to='app.user'),
+        ),
+        migrations.AddField(
+            model_name='resumedetection',
+            name='user',
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name='resume_detections',
+                to='app.user',
+            ),
         ),
         migrations.AlterField(
             model_name='role',
             name='name',
             field=models.CharField(choices=[('USER', 'User'), ('TRAINER', 'Trainer'), ('ADMIN', 'Admin'), ('SUPER_ADMIN', 'Super Admin'), ('EMPLOYEE', 'Employee'), ('HR_MANAGER', 'HR Manager'), ('MANAGER', 'Manager')], max_length=50, unique=True),
         ),
-        migrations.AlterField(
+        migrations.RemoveField(
             model_name='skillgapanalysis',
             name='user',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='skill_gap_analyses', to='app.user'),
         ),
-        migrations.AlterField(
+        migrations.AddField(
+            model_name='skillgapanalysis',
+            name='user',
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name='skill_gap_analyses',
+                to='app.user',
+            ),
+        ),
+        migrations.RemoveField(
             model_name='skillgapresume',
             name='user',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='skill_gap_resumes', to='app.user'),
+        ),
+        migrations.AddField(
+            model_name='skillgapresume',
+            name='user',
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name='skill_gap_resumes',
+                to='app.user',
+            ),
         ),
         migrations.AlterField(
             model_name='user',

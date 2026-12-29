@@ -1,7 +1,8 @@
 from datetime import date, datetime
 from decimal import Decimal
+from functools import wraps
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -9,9 +10,9 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import (Holiday, HolidayAssignment as Assignment, HolidaySet, PermissionPolicy,
+from .models import (Holiday, HolidayAssignment as Assignment, HolidaySet, Organization, PermissionPolicy,
                      PermissionRequest as Permission, Team, User)
-from .GoalsReview import safe, name_of
+from .GoalsReview import name_of
 from .Onboarding import HR_ROLES
 from .Payslip import can
 from .permission import effective_permissions
@@ -19,7 +20,50 @@ from .permission import effective_permissions
 OPEN = ["Pending", "Approved"]
 
 
+# Super Admin-ku organization illa: ?org=<id> (illana first active org) use pannum.
+def _fail(message, code=400):
+    return Response({"detail": message}, status=code)
+
+
+def org_safe(view):
+    @wraps(view)
+    def wrapper(request):
+        me = (User.objects.select_related("auth_user", "role", "team")
+              .filter(auth_user=request.user, is_delete=False).first())
+        if not me:
+            return _fail("User profile not found.", 403)
+        me.is_super = request.user.is_superuser or bool(me.role and me.role.name == "SUPER_ADMIN")
+        me.org_choices = []
+        if me.is_super:
+            orgs = Organization.objects.filter(is_delete=False, is_active=True).order_by("name", "id")
+            me.org_choices = [{"id": o.pk, "name": o.name} for o in orgs]
+            ids = [o["id"] for o in me.org_choices]
+            if not ids:
+                return _fail("Create an organization first.")
+            wanted = request.query_params.get("org", "")
+            # memory-la mattum; me.save() panna koodadhu
+            me.organization_id = next((i for i in ids if str(i) == wanted), ids[0])
+            me.team = None
+        elif not me.organization_id:
+            return _fail("Your account has no organization.")
+        try:
+            return view(request, me, None)
+        except PermissionError:
+            return _fail("You do not have permission to do this.", 403)
+        except ObjectDoesNotExist:
+            return _fail("Record not found.", 404)
+        except ValidationError as exc:
+            return _fail(exc.messages[0])
+        except (KeyError, ValueError, ArithmeticError):
+            return _fail("Invalid or missing data.")
+    return wrapper
+
+
 def leave_rights(me):
+    if me.is_super:  # ella rights-um; own leave request mattum illa
+        names = ["set_create", "set_update", "set_assign", "set_delete", "holidays",
+                 "approve", "reject", "remarks", "limit", "orgWide"]
+        return {**{n: True for n in names}, "create": False, "update": False, "cancel": False}
     keys = effective_permissions(me)
 
     def allow(name, default):  # keys None = permission set pannaadha user: pazhaya rule
@@ -288,10 +332,10 @@ def act(me, is_hr, d):
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-@safe
+@org_safe
 def leave_permission(request, me, _manager):
-    is_hr = bool(me.role and me.role.name in HR_ROLES)
+    is_hr = me.is_super or bool(me.role and me.role.name in HR_ROLES)
     if request.method == "POST":
         with transaction.atomic():
             act(me, is_hr, request.data)
-    return Response(state(me, is_hr))
+    return Response({**state(me, is_hr), "orgs": me.org_choices, "orgId": me.organization_id})

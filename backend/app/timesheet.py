@@ -44,6 +44,11 @@ def profile(request):
         auth_user=request.user, is_delete=False).first()
     if not me:
         raise PermissionDenied("No user profile for this login.")
+    # Super admin opened one organization: limit this request to it (in memory only, never saved)
+    org_id = request.query_params.get("organization", "")
+    if org_id.isdigit() and (
+            request.user.is_superuser or role_of(me) == "SUPER_ADMIN"):
+        me.organization_id = int(org_id)
     return me
 
 

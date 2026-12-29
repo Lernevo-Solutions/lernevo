@@ -225,6 +225,19 @@ def organization_detail(request, pk):
 
 
 # ---------------------------------------------------------------- employees
+def _manager_name(user):
+    """Team's manager; if the team has none, the team lead."""
+    team = user.team
+    if not team or team.is_delete:
+        return ""
+    if team.manager and not team.manager.is_delete:
+        return team.manager.name
+    lead = team.lead
+    if lead and lead.pk != user.pk:
+        return lead.auth_user.get_full_name() or lead.auth_user.username
+    return ""
+
+
 def _employee_json(user, on_leave_ids):
     auth = user.auth_user
     if not user.is_active:
@@ -240,6 +253,9 @@ def _employee_json(user, on_leave_ids):
         "department": user.department,
         "designation": user.designation,
         "email": auth.email,
+        "phone": f"{user.country_code or ''} {user.mobile}".strip() if user.mobile else "",
+        "manager": _manager_name(user),
+        "joined_on": user.joining_date.isoformat() if user.joining_date else "",
         "role": user.role.name if user.role else "",
         "status": status,
     }
@@ -263,7 +279,7 @@ def organization_employees(request, pk):
             start_date__lte=today, end_date__gte=today,
         ).values_list("employee_id", flat=True))
         rows = (User.objects.filter(organization=org, is_delete=False)
-                .select_related("auth_user", "role")
+                .select_related("auth_user", "role", "team__manager", "team__lead__auth_user")
                 .order_by("auth_user__first_name", "auth_user__last_name"))
         results = [_employee_json(u, on_leave_ids) for u in rows]
         return Response({"results": results, "count": len(results)})

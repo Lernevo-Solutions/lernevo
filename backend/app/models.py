@@ -2989,7 +2989,7 @@ class OffboardingCase(models.Model):
     # Exit details
     exit_type = models.CharField(max_length=20, choices=EXIT_TYPE_CHOICES, default="Resignation")
     reason = models.CharField(max_length=255, blank=True)
-    resigned_on = models.DateField()
+    resigned_on = models.DateField(null=True, blank=True)  # resignation / termination date
     last_working_day = models.DateField()
     relieved_on = models.DateField(null=True, blank=True)
 

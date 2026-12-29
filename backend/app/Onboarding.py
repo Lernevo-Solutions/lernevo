@@ -9,6 +9,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from .GoalsReview import pick_org
 from .models import (OnboardingEmployee as Emp, OnboardingTask as Task, OnboardingDocumentType as DocType,
     OnboardingDocument as Doc, OrientationSession as Session, OnboardingSetupItem as Setup,
     OnboardingMessage as Msg, OnboardingActivity as Activity, SchedulePlan as Plan, User)
@@ -33,9 +34,11 @@ def access_view(module=None):
         @wraps(fn)
         def inner(request, *args, **kwargs):
             me = getattr(request.user, "lernevo_user", None)
+            if me:
+                pick_org(me, request)
             if not me or not me.organization_id:
                 return Response({"detail": "Access denied."}, status=403)
-            is_hr = bool(me.role and me.role.name in HR_ROLES)
+            is_hr = me.is_super or bool(me.role and me.role.name in HR_ROLES)
             me.perms = None if is_hr else set(permissions_of(me))
             if not is_hr and not (module and any(p.startswith(module + ".") for p in me.perms)):
                 return Response({"detail": "Access denied."}, status=403)
@@ -149,6 +152,7 @@ def state(request, me):
 
     live = {"employee__organization_id": org, "employee__is_delete": False}
     return {
+        "orgs": getattr(me, "org_choices", []), "orgId": org,
         "employees": [visible(e) for e in emps],
         "documentTypes": list(DocType.objects.filter(organization_id=org).values("id", "name", "required", "archived")),
         "setupStatuses": {f"{s.employee_id}:{s.industry}:{s.title}": "Completed" if s.status == "Done" else s.status

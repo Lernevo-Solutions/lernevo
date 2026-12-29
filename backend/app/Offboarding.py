@@ -15,6 +15,7 @@ FIELDS = {"empId": "emp_id", "name": "name", "email": "email", "phone": "phone",
           "lastWorkingDay": "last_working_day", "exitType": "exit_type", "reason": "reason", "fnfAmount": "fnf_amount",
           "fnfStatus": "fnf_status", "rating": "rating", "rehire": "rehire", "feedback": "feedback"}
 DATES = {"joinedOn", "resignedOn", "lastWorkingDay"}
+DATED_EXITS = {"Resignation": "Resignation date", "Termination": "Termination date"}
 
 
 def serialize(c):
@@ -28,7 +29,7 @@ def serialize(c):
 
 def apply(c, d, me):
     for k, f in FIELDS.items():
-        if k not in d or (d[k] == "" and k in ("name", "empId", "resignedOn", "lastWorkingDay")):
+        if k not in d or (d[k] == "" and k in ("name", "empId", "lastWorkingDay")):
             continue
         value = d[k]
         if k in DATES:
@@ -39,6 +40,17 @@ def apply(c, d, me):
     if "letters" in d:
         c.relieving_letter_issued = bool(d["letters"].get("relieving"))
         c.experience_letter_issued = bool(d["letters"].get("experience"))
+    adding = c._state.adding
+    if c.exit_type not in DATED_EXITS:
+        c.resigned_on = None
+    elif (adding or "resignedOn" in d) and not c.resigned_on:
+        raise ValidationError(f"{DATED_EXITS[c.exit_type]} is required.")
+    if (adding or "reason" in d) and not (c.reason or "").strip():
+        raise ValidationError("Reason for leaving is required.")
+    if adding and not c.last_working_day:
+        raise ValidationError("Last working day is required.")
+    if ({"lastWorkingDay", "joinedOn"} & set(d)) and c.joined_on and c.last_working_day and c.last_working_day < c.joined_on:
+        raise ValidationError("Last working day cannot be before the joining date.")
     c.save()
     if "checklist" in d:
         for row in c.clearances.select_related("item"):

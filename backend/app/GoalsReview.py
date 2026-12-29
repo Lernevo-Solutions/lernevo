@@ -8,7 +8,7 @@ from rest_framework.response import Response
 
 from .access import can as has_access, is_managed
 from .models import (Goal, GoalProgressUpdate as Update, GoalComment as Comment, GoalReviewCycle as Cycle,
-                     GoalReviewQuestion as Question, GoalReview as Review, GoalReviewAnswer as Answer, User)
+                     GoalReviewQuestion as Question, GoalReview as Review, GoalReviewAnswer as Answer, Organization, User)
 
 MANAGERS = {"ADMIN", "SUPER_ADMIN", "HR_MANAGER", "MANAGER"}  # see everyone's goals
 QUESTIONS = [("self", "What did you achieve?", "Summarize the outcomes you delivered..."),
@@ -18,7 +18,23 @@ QUESTIONS = [("self", "What did you achieve?", "Summarize the outcomes you deliv
              ("manager", "Manager feedback", "Add clear, constructive feedback...")]
 
 
+def pick_org(me, request):
+    """Super Admin-ku organization illa: ?org=<id> (illana first active org)."""
+    me.is_super = request.user.is_superuser or bool(me.role and me.role.name == "SUPER_ADMIN")
+    me.org_choices = []
+    if not me.is_super:
+        return
+    orgs = Organization.objects.filter(is_delete=False, is_active=True).order_by("name", "id")
+    me.org_choices = [{"id": o.pk, "name": o.name} for o in orgs]
+    ids = [o["id"] for o in me.org_choices]
+    if ids:  # memory-la mattum; me.save() panna koodadhu
+        wanted = request.query_params.get("org", "")
+        me.organization_id = next((i for i in ids if str(i) == wanted), ids[0])
+
+
 def can(me, action):
+    if getattr(me, "is_super", False):
+        return True
     # Permissions page la manage pannaadha user ku pazhaya behaviour (role than decide pannum)
     if not is_managed(me, "goals"):
         return True
@@ -42,11 +58,13 @@ def safe(fn):
     @wraps(fn)
     def inner(request):
         me = getattr(request.user, "lernevo_user", None)
+        if me:
+            pick_org(me, request)
         if not me or not me.organization_id:
             return Response({"detail": "Your account has no organization."}, status=403)
         try:
             with transaction.atomic():
-                return fn(request, me, bool(me.role and me.role.name in MANAGERS))
+                return fn(request, me, me.is_super or bool(me.role and me.role.name in MANAGERS))
         except PermissionError:
             return Response({"detail": "You are not allowed to do this."}, status=403)
         except ValidationError as e:
@@ -92,6 +110,7 @@ def state(me, manager):
     cycle = Cycle.objects.filter(organization_id=org, is_delete=False).order_by("-start_date").first()
     return {
         "me": str(me.pk), "myName": name_of(me),
+        "orgs": getattr(me, "org_choices", []), "orgId": me.organization_id,
         "can": {a: can(me, a) for a in ("view", "create", "update", "delete", "approve")},
         "employees": [{"id": str(u.pk), "name": name_of(u), "department": u.department,
                        "role": u.designation or (u.role.name if u.role else "")} for u in people],

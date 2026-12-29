@@ -5,7 +5,17 @@ from rest_framework.response import Response
 
 from .models import (JobVacancy as Job, JobApplicant as Applicant, JobPortalOption as Option,
                      JobPortalSettings as Settings, User)
-from .Onboarding import access_view, can, need
+from .Onboarding import access_view, can as has_key, need as need_key
+from .Payslip import org_access
+
+
+def can(me, key):
+    return getattr(me, "is_super", False) or has_key(me, key)
+
+
+def need(me, key):
+    if not getattr(me, "is_super", False):
+        need_key(me, key)
 
 # frontend key -> model field
 JOB = {"title": "title", "department": "department", "location": "location", "workMode": "work_mode", "type": "job_type",
@@ -70,7 +80,7 @@ def set_options(org, kind, values):
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-@access_view("job_portal")
+@org_access(access_view("job_portal"))
 def jobportal(request, me):
     org = me.organization_id
     if not Option.objects.filter(organization_id=org).exists():
@@ -81,6 +91,7 @@ def jobportal(request, me):
         data = state(org)
         if not (can(me, "job_portal.applicants.update") or can(me, "job_portal.export")):
             data["applicants"] = []  # personal and pay details
+        data["orgs"], data["orgId"] = getattr(me, "org_choices", []), org
         return Response(data)
 
     if request.method == "GET":

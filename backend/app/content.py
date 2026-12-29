@@ -11,6 +11,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .GoalsReview import pick_org  # same super admin fix as Onboarding.py
 from .models import Course, CourseAsset, CoursePackage
 
 EDITOR_ROLES = {"ADMIN", "SUPER_ADMIN", "TRAINER", "HR_MANAGER", "MANAGER"}
@@ -21,9 +22,11 @@ MAX_BYTES = 300 * 1024 * 1024
 
 def current_user(request, editor=False):
     user = getattr(request.user, "lernevo_user", None)
+    if user:
+        pick_org(user, request)  # super admin without an organization gets one for this request
     if not user or not user.organization_id:
         raise PermissionDenied("No organization for this account.")
-    if editor and not (user.role and user.role.name in EDITOR_ROLES):
+    if editor and not (user.is_super or (user.role and user.role.name in EDITOR_ROLES)):
         raise PermissionDenied("You cannot edit or publish content.")
     return user
 

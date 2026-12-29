@@ -9,6 +9,7 @@ from .models import (PerformanceReviewCycle as Cycle, PerformanceCriteria as Cri
                      OrganizationUIConfig as Config, Team, User)
 from .GoalsReview import safe, name_of
 from .Onboarding import HR_ROLES
+from .Payslip import org_access
 
 CRITERIA = ["Task Completion", "Work Quality", "Productivity", "Communication", "Teamwork", "Ownership", "Problem-Solving"]
 CONFIG = ("scale", "reports", "kpis", "cycle-types")
@@ -156,10 +157,10 @@ def remove_one(key, value, me):
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-@safe
+@org_access(safe, True)
 def performance(request, me, manager):
     org = me.organization_id
-    is_hr = bool(me.role and me.role.name in HR_ROLES)
+    is_hr = getattr(me, "is_super", False) or bool(me.role and me.role.name in HR_ROLES)
     if not Config.objects.filter(organization_id=org, key="perf_seeded").exists():
         if not Criteria.objects.filter(organization_id=org).exists():
             for i, name in enumerate(CRITERIA):
@@ -184,4 +185,5 @@ def performance(request, me, manager):
             if key == "criteria":
                 for i, value in enumerate(d.get("order", [])):
                     Criteria.objects.filter(pk=pk_of(ids.get(value, value)), organization_id=org).update(order=i)
-    return Response({"ids": ids, "state": state(me, is_hr, manager)})
+    return Response({"ids": ids, "state": state(me, is_hr, manager),
+                     "orgs": getattr(me, "org_choices", []), "orgId": org})
