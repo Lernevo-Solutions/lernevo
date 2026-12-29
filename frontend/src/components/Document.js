@@ -38,7 +38,7 @@ function DocumentCards({ documents, onView }) {
   return <div className="cd-grid">{documents.map((doc) => <article className="cd-doc-card" key={doc.id}>
     <div className={`cd-file-icon ${doc.name.toLowerCase().endsWith(".pdf") ? "is-pdf" : "is-image"}`}>{doc.name.toLowerCase().endsWith(".pdf") ? <FileText size={22}/> : <FileImage size={22}/>}</div>
     <div className="cd-doc-meta"><span className="cd-type">{doc.type}</span><strong title={doc.name}>{doc.name}</strong><small>Uploaded {formatDate(doc.date)}{doc.refNumber ? ` · Ref ${doc.refNumber}` : ""}</small></div>
-    <div className="cd-card-actions"><button className="cd-button cd-button-light" onClick={() => onView(doc)}><Eye size={16}/> View</button>{doc.dataUrl && <a className="cd-icon-button" href={doc.dataUrl} download={doc.name} aria-label={`Download ${doc.name}`}><Download size={17}/></a>}</div>
+    <div className="cd-card-actions"><button className="cd-button cd-button-light" onClick={() => onView(doc)}><Eye size={16}/> View</button>{doc.dataUrl && <a className="cd-icon-button" href={`${doc.dataUrl}?download=1`} download={doc.name} aria-label={`Download ${doc.name}`}><Download size={17}/></a>}</div>
   </article>)}</div>;
 }
 
@@ -50,7 +50,7 @@ function Preview({ doc, close }) {
   return <div className="cd-overlay" onMouseDown={(event) => event.target === event.currentTarget && close()}><section className="cd-preview" role="dialog" aria-modal="true" aria-label="Document preview">
     <header><div><h2>{doc.type}</h2><p>{doc.name} · Uploaded {formatDate(doc.date)}</p></div><button className="cd-icon-button" onClick={close} aria-label="Close preview"><X size={20}/></button></header>
     <div className="cd-preview-body">{doc.dataUrl && isImage ? <img src={doc.dataUrl} alt={doc.name}/> : doc.dataUrl && isPdf ? <iframe title={`Preview of ${doc.name}`} src={doc.dataUrl}/> : <div className="cd-no-preview"><File size={36}/><strong>Preview unavailable</strong><span>{doc.dataUrl ? "This file type cannot be previewed here." : "No file is attached to this record."}</span></div>}</div>
-    <footer>{doc.dataUrl && <a className="cd-button cd-button-primary" href={doc.dataUrl} download={doc.name}><Download size={16}/> Download</a>}<button className="cd-button cd-button-light" onClick={close}>Close</button></footer>
+    <footer>{doc.dataUrl && <a className="cd-button cd-button-primary" href={`${doc.dataUrl}?download=1`} download={doc.name}><Download size={16}/> Download</a>}<button className="cd-button cd-button-light" onClick={close}>Close</button></footer>
   </section></div>;
 }
 

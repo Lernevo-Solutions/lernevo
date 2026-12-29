@@ -443,7 +443,7 @@ export default function Organizations() {
         }
         : moduleId === "job-codes"
           ? { organizationFilter: org.name, organizationId: organizationIdFor(org), embedded: true }
-          : moduleId === "leave" || moduleId === "compliance"
+          : moduleId === "leave" || moduleId === "compliance" || moduleId === "onboarding"
             ? { organizationId: org.id }
           : moduleId === "permissions"
             ? {
