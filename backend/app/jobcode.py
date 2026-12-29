@@ -75,6 +75,8 @@ def save_job(request, data, job=None):
 
 
 class JobCodeListCreateAPIView(BaseView):
+    required = {"GET": "job_codes.view", "POST": "job_codes.create"}
+
     def get(self, request):
         return Response([job_json(j) for j in live_jobs(request)])
 
