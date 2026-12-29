@@ -305,7 +305,14 @@ def organization_employees(request, pk):
     if AuthUser.objects.filter(Q(username__iexact=email) | Q(email__iexact=email)).exists():
         return _error("A user with this email already exists.", 409)
 
-    first_name, _, last_name = name.partition(" ")
+    # Same name (ignoring case and extra spaces) is not allowed within one organization.
+    wanted = " ".join(name.split()).casefold()
+    for other in User.objects.filter(organization=org, is_delete=False).select_related("auth_user"):
+        current = other.auth_user.get_full_name() or other.auth_user.username
+        if " ".join(current.split()).casefold() == wanted:
+            return _error("An employee with this name already exists in this organization.", 409)
+
+    first_name, _, last_name = " ".join(name.split()).partition(" ")
     try:
         with transaction.atomic():
             auth = AuthUser(
@@ -315,11 +322,11 @@ def organization_employees(request, pk):
             )
             auth.set_unusable_password()  # no default / hardcoded password
             auth.save()
-            employee_role, _ = Role.objects.get_or_create(name="EMPLOYEE")
+            user_role, _ = Role.objects.get_or_create(name="USER")
             user = User(
                 auth_user=auth,
                 organization=org,
-                role=employee_role,
+                role=user_role,
                 department=department,
                 designation=_text(request.data, "designation"),
                 is_active=status != "Inactive",
