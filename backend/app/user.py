@@ -27,6 +27,7 @@ CREATABLE_ROLES = ["ADMIN", "HR_MANAGER", "MANAGER", "TRAINER", "USER"]
 ACCESS_KEYS = {
     *(f"users.{a}" for a in ("view", "create", "update", "delete", "status.change")),
     *(f"user_assignments.{a}" for a in ("view", "create", "update", "delete", "import", "export")),
+    *(f"job_codes.{a}" for a in ("view", "create", "update", "delete", "status.change")),
     *(f"roles.{a}" for a in ("view", "create", "update", "delete", "assignments.manage")),
 }
 ASSIGNMENT_STATUSES = dict(UserAssignment.STATUS_CHOICES)
@@ -538,6 +539,44 @@ class AssignmentListCreateAPIView(BaseView):
 
     def post(self, request):
         return Response(assignment_json(save_assignment(request, request.data)), status=201)
+
+
+class AssignmentJobCodesAPIView(BaseView):
+    required = {"GET": "user_assignments.view"}
+
+    def get(self, request):
+        try:
+            user = live_users(request).filter(pk=request.query_params.get("userId", "")).first()
+        except (ValidationError, ValueError):
+            user = None
+        if not user or not user.organization_id:
+            fail("userId", "Select a user with an organization")
+
+        jobs = list(JobCode.objects.filter(
+            organization_id=user.organization_id, is_delete=False, is_active=True
+        ).order_by("title"))
+        # Allow an existing assignment to retain its deactivated code while editing.
+        assignment_id = request.query_params.get("assignmentId", "")
+        if assignment_id.isdigit():
+            current_job_id = live_assignments(request).filter(
+                pk=assignment_id, user=user, organization_id=user.organization_id
+            ).values_list("job_code_id", flat=True).first()
+            if current_job_id and all(job.id != current_job_id for job in jobs):
+                current_job = JobCode.objects.filter(
+                    pk=current_job_id, organization_id=user.organization_id, is_delete=False
+                ).first()
+                if current_job:
+                    jobs.append(current_job)
+
+        preferred = UserAssignment.objects.filter(
+            user=user, organization_id=user.organization_id, job_code_id__in=[j.id for j in jobs],
+            is_delete=False, status__in=["ACTIVE", "PENDING"]
+        ).order_by("status", "-created_at", "-id").values_list("job_code_id", flat=True).first()
+        return Response({
+            "organization": user.organization.name,
+            "jobCodes": [{"id": j.id, "label": f"{j.code} - {j.title}" if j.code else j.title} for j in jobs],
+            "preferredJobCodeId": preferred,
+        })
 
 
 class AssignmentDetailAPIView(BaseView):

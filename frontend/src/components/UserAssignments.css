@@ -512,6 +512,37 @@
   border-color: #9aa8ff;
 }
 
+.ua-user-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ua-user-results {
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid #e3e6ec;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ua-user-results button,
+.ua-user-results span {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  color: #1f2430;
+  text-align: left;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.ua-user-results button { cursor: pointer; }
+.ua-user-results button:hover,
+.ua-user-results button:focus { background: #f1f4ff; }
+
 .admin-modal-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

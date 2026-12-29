@@ -150,6 +150,7 @@ urlpatterns = [
     path("user-accounts/", user_api.UserListCreateAPIView.as_view()),
     path("user-accounts/<uuid:pk>/", user_api.UserDetailAPIView.as_view()),
     path("user-assignments/", user_api.AssignmentListCreateAPIView.as_view()),
+    path("user-assignments/job-codes/", user_api.AssignmentJobCodesAPIView.as_view()),
     path("user-assignments/import/", user_api.AssignmentImportAPIView.as_view()),
     path("user-assignments/<int:pk>/", user_api.AssignmentDetailAPIView.as_view()),
 
