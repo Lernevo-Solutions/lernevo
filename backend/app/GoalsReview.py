@@ -19,7 +19,7 @@ QUESTIONS = [("self", "What did you achieve?", "Summarize the outcomes you deliv
 
 
 def pick_org(me, request):
-    """Super Admin-ku organization illa: ?org=<id> (illana first active org)."""
+    """Use the selected organization, then the user's active organization."""
     me.is_super = request.user.is_superuser or bool(me.role and me.role.name == "SUPER_ADMIN")
     me.org_choices = []
     if not me.is_super:
@@ -29,7 +29,8 @@ def pick_org(me, request):
     ids = [o["id"] for o in me.org_choices]
     if ids:  # memory-la mattum; me.save() panna koodadhu
         wanted = request.query_params.get("org", "")
-        me.organization_id = next((i for i in ids if str(i) == wanted), ids[0])
+        default_org = me.organization_id if me.organization_id in ids else ids[0]
+        me.organization_id = next((i for i in ids if str(i) == wanted), default_org)
 
 
 def can(me, action):
@@ -83,9 +84,13 @@ def goal_data(g):
     review = getattr(g, "review", None)
     data = None
     if review:
-        answers = {str(a.question_id): a.answer for a in review.answers.all() if a.question_id}
+        records = list(review.answers.all().order_by("id"))
+        answers = {str(a.question_id): a.answer for a in records if a.question_id}
         data = {"rating": review.rating, "finalStatus": review.final_status, "selfSubmitted": review.self_submitted,
-                "managerSubmitted": review.manager_submitted, "answers": answers}
+                "managerSubmitted": review.manager_submitted, "answers": answers,
+                "answerDetails": [{"id": a.id, "questionId": str(a.question_id) if a.question_id else None,
+                                   "label": a.question_label, "section": a.section, "answer": a.answer}
+                                  for a in records]}
     return {
         "id": g.code, "title": g.title, "description": g.description, "employeeId": str(g.employee_id),
         "department": g.department, "type": g.goal_type, "category": g.category, "progress": g.progress,
@@ -110,6 +115,7 @@ def state(me, manager):
     cycle = Cycle.objects.filter(organization_id=org, is_delete=False).order_by("-start_date").first()
     return {
         "me": str(me.pk), "myName": name_of(me),
+        "canManageReviews": manager and can(me, "approve"),
         "orgs": getattr(me, "org_choices", []), "orgId": me.organization_id,
         "can": {a: can(me, a) for a in ("view", "create", "update", "delete", "approve")},
         "employees": [{"id": str(u.pk), "name": name_of(u), "department": u.department,
@@ -148,6 +154,12 @@ def goals(request, me, manager):
                              start_date=today.replace(month=q * 3 + 1, day=1),
                              end_date=today.replace(month=q * 3 + 3, day=31 if q in (0, 3) else 30))
     if request.method == "GET":
+        if "review_goal" in request.query_params:
+            visible = Goal.objects.filter(organization_id=org, is_delete=False)
+            if not manager:
+                visible = visible.filter(employee=me)
+            goal = visible.get(code=request.query_params["review_goal"])
+            return Response({"goal": goal_data(goal), "employeeName": name_of(goal.employee)})
         return Response(state(me, manager))
     d = request.data
     action = d["action"]
@@ -191,27 +203,34 @@ def goals(request, me, manager):
         Comment.objects.create(goal=visible.get(code=d["id"]), author=me, text=text)
     elif action == "review":
         g = visible.get(code=d["id"])
-        approver = manager and can(me, "approve")  # manager feedback/rating ku approve venum
-        if not approver:
-            require(me, "update")  # self review
-            if g.employee_id != me.pk:
+        approver = manager and can(me, "approve") and g.employee_id != me.pk
+        owner = g.employee_id == me.pk
+        section = d.get("section") or ("self" if owner else "manager")
+        if section == "self":
+            require(me, "update")
+            if not owner and not approver:
                 raise PermissionError
+        elif section == "manager":
+            if not approver:
+                raise PermissionError
+        else:
+            raise ValidationError("Unknown review section.")
         review, _ = Review.objects.get_or_create(goal=g, defaults={
             "cycle": Cycle.objects.filter(organization_id=org, is_delete=False).order_by("-start_date").first()})
-        owner = g.employee_id == me.pk
         for question in Question.objects.filter(organization_id=org, is_delete=False):
             key = str(question.id)
-            allowed = owner and can(me, "update") if question.section == "self" else approver
-            if allowed and key in d["answers"]:
+            if question.section == section and key in d["answers"]:
                 Answer.objects.update_or_create(review=review, question=question, defaults={
                     "answer": d["answers"][key], "question_label": question.label, "section": question.section})
-        if approver:
+        if section == "manager":
             review.reviewer = me
             review.rating = int(d.get("rating") or review.rating)
             review.final_status = d.get("finalStatus") or ""
         if d.get("submitted"):
-            review.self_submitted = review.self_submitted or (owner and can(me, "update"))
-            review.manager_submitted = review.manager_submitted or (approver and not owner)
+            if section == "self":
+                review.self_submitted = True
+            else:
+                review.manager_submitted = True
         review.save()
     elif action in ("question_add", "question_update", "question_delete"):
         require(me, "update")
