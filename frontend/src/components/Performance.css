@@ -322,3 +322,68 @@ background:var(--t-bg);color:var(--t-ink);font-size:14px;font-variant-numeric:ta
 .pr-form .pr-team-checks label{display:flex;align-items:flex-start;justify-content:flex-start;min-width:0;gap:8px;text-align:left;line-height:1.4}
 .pr-form .pr-team-checks input[type="checkbox"]{width:16px;height:16px;min-width:16px;flex:0 0 16px;margin:2px 0 0;padding:0;accent-color:var(--t-blue,#2563eb)}
 @media(max-width:520px){.pr-form .pr-team-checks{grid-template-columns:1fr}}
+/* Add Performance Review */
+.pr-modal.pr-form-modal{width:min(860px,100%);max-height:min(92vh,960px);background:#fff;color:#172b4d;border:1px solid #dce5f1;border-radius:16px;box-shadow:0 24px 70px #10285840}
+.pr-form-modal>header{padding:18px 24px;gap:12px;background:#fff;flex-shrink:0;border-bottom:1px solid #e4eaf3}
+.pr-form-modal>header h2{font-size:20px;line-height:1.35;min-width:0;color:#172b4d}
+.pr-form-modal>header button{flex-shrink:0}
+.pr-form-modal .pr-form{padding:22px 24px 0;display:flex;flex-direction:column;gap:20px;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;background:#fff}
+.pr-form-modal .pr-review-section{display:grid;gap:14px;min-width:0}
+.pr-form-modal .pr-review-section+.pr-review-section{border-top:1px solid #e4eaf3;padding-top:20px}
+.pr-form-modal .pr-review-section-title,.pr-form-modal .pr-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0}
+.pr-form-modal h3{margin:0;font-size:16px;line-height:1.4;font-weight:700;color:#172b4d}
+.pr-form-modal .pr-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;align-items:start}
+.pr-form-modal .pr-form-grid label{display:flex;flex-direction:column;gap:7px;min-width:0;color:#344563;font-size:13px;font-weight:600;line-height:1.4}
+.pr-form-modal input,.pr-form-modal select,.pr-form-modal textarea{box-sizing:border-box;min-width:0;width:100%;background:#fff;color:#172b4d;border:1px solid #cfd9e7;border-radius:9px;padding:10px 12px;font:inherit;font-size:14px;font-weight:400;line-height:1.4}
+.pr-form-modal input,.pr-form-modal select{height:42px}
+.pr-form-modal textarea{min-height:98px;resize:vertical}
+.pr-form-modal input:focus,.pr-form-modal select:focus,.pr-form-modal textarea:focus{outline:2px solid #b8d1ff;outline-offset:1px;border-color:#3478ed}
+.pr-form-modal .pr-form-ratings{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pr-form-modal .pr-criterion{display:grid;align-content:start;gap:6px;padding:14px;background:#f8faff;border:1px solid #dfe7f2;border-radius:10px;min-width:0}
+.pr-form-modal .pr-rating-label{display:flex;align-items:center;gap:8px;justify-content:space-between;font-size:14px;color:#243b60}
+.pr-form-modal .pr-criterion-stars{display:flex;gap:3px;align-items:center}
+.pr-form-modal .pr-criterion-stars button{font-size:24px;line-height:1.2;padding:3px;color:#b9c5d5;border:0;background:transparent;cursor:pointer}
+.pr-form-modal .pr-criterion-stars button.on{color:#e6a21a}
+.pr-form-modal .pr-scale-hint{font-size:11px;color:#596b85;line-height:1.4}
+.pr-form-modal .pr-feedback-edit{display:flex;align-items:center;gap:8px}
+.pr-form-modal footer{position:sticky;bottom:0;z-index:1;background:#fff;border-top:1px solid #e4eaf3;margin:0 -24px;padding:15px 24px;gap:9px;flex-wrap:wrap}
+.pr-form-modal footer button{min-height:38px;padding:9px 15px;font-size:13px}
+@media(max-width:600px){.pr-modal.pr-form-modal{max-height:95dvh;border-radius:12px}.pr-form-modal>header{padding:14px}.pr-form-modal>header h2{font-size:17px}.pr-form-modal .pr-form{padding:16px 14px 0;gap:16px}.pr-form-modal .pr-form-grid,.pr-form-modal .pr-form-ratings{grid-template-columns:1fr;gap:12px}.pr-form-modal footer{margin:0 -14px;padding:12px 14px}.pr-form-modal footer span{display:none}.pr-form-modal footer button{flex:1}}
+
+/* Review modal editing controls */
+.pr-form-modal .pr-edit-actions{display:flex;align-items:center;gap:8px}
+.pr-form-modal .pr-edit-notice{font-size:12px;font-weight:600;color:#16724e}
+.pr-form-modal .pr-save-icon{color:#16724e;background:#edf9f3;border:1px solid #b9e3cb;font-size:17px;font-weight:700;flex-shrink:0}
+.pr-form-modal .pr-rating-label{justify-content:flex-start}
+.pr-form-modal .pr-rating-label input{flex:1;min-width:0}
+.pr-form-modal .pr-rating-label .pr-icon-button{width:32px;height:32px;flex:0 0 32px}
+.pr-form-modal .pr-form-ratings .pr-add-rating{justify-self:start;align-self:start;display:inline-flex;align-items:center;justify-content:center;gap:6px;width:max-content;padding:6px 10px;border:1px solid #cbdcf8;background:#f3f7ff;color:#245ab5;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer}
+.pr-form-modal .pr-add-rating:hover{background:#e5efff}
+.pr-form-modal .pr-form-grid label{min-width:0}
+.pr-form-modal .pr-form-grid textarea{display:block;height:98px;min-height:98px}
+.pr-form-modal .pr-feedback-edit input{flex:1;min-width:0}
+.pr-form-modal .pr-review-save-error{flex-basis:100%;margin:0;color:#b42318;font-size:13px}
+
+.pr-form-modal .pr-review-feedback-grid label{display:grid;grid-template-rows:minmax(36px,auto) 98px;align-content:start}
+.pr-form-modal .pr-review-feedback-grid textarea{box-sizing:border-box}
+.pr-form-modal .pr-form[aria-busy="true"]{pointer-events:none}
+@media(max-width:600px){.pr-form-modal .pr-review-feedback-grid label{grid-template-rows:auto 98px}}
+
+/* Edit Team */
+.pr-modal.pr-edit-team-modal{width:min(580px,100%);max-height:min(90dvh,850px)}
+.pr-edit-team-modal>header{padding:16px 22px;gap:12px;flex-shrink:0}
+.pr-edit-team-modal>header h2{margin:0;font-size:18px;line-height:1.4}
+.pr-edit-team-modal>header button{display:grid;place-items:center;width:32px;height:32px;padding:0;flex:none}
+.pr-edit-team-modal .pr-edit-team-form{display:flex;flex-direction:column;align-items:stretch;gap:16px;padding:20px 22px 0;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.pr-edit-team-form>label:first-child{display:grid;gap:7px;font-size:13px;font-weight:700;color:var(--t-ink)}
+.pr-edit-team-form>label:first-child input{box-sizing:border-box;width:100%;height:40px;padding:9px 12px;font-size:14px}
+.pr-edit-team-form .pr-check-label,.pr-edit-team-form .pr-team-checks label{display:flex;align-items:center;justify-content:flex-start;gap:8px;font-size:13px;line-height:1.4;color:var(--t-ink);text-align:left}
+.pr-edit-team-form input[type="checkbox"]{width:16px;height:16px;min-width:16px;flex:0 0 16px;margin:0;padding:0;accent-color:var(--t-blue,#2563eb)}
+.pr-edit-team-form .pr-team-members{gap:10px;padding:14px}
+.pr-edit-team-form .pr-team-members>b,.pr-edit-team-form .pr-team-checks legend{font-size:13px;font-weight:700;color:var(--t-ink)}
+.pr-edit-team-form .pr-team-checks{margin:0;min-width:0;padding:12px 14px 14px;gap:12px 16px}
+.pr-edit-team-form .pr-team-checks legend{padding:0 5px}
+.pr-edit-team-form footer{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:0 -22px;padding:14px 22px;border-top:1px solid var(--t-line);background:var(--t-card);position:sticky;bottom:0}
+.pr-edit-team-form footer button{min-height:38px;padding:9px 14px;font-size:13px}
+.pr-edit-team-form .pr-team-save-error{margin:0;color:#b42318;font-size:13px;line-height:1.4}
+@media(max-width:520px){.pr-edit-team-modal>header{padding:12px 14px}.pr-edit-team-modal .pr-edit-team-form{padding:14px 14px 0;gap:13px}.pr-edit-team-form footer{margin:0 -14px;padding:12px 14px}.pr-edit-team-form .pr-team-checks{grid-template-columns:1fr}}
